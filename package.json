@@ -8,7 +8,7 @@
     "start": "node server/index.js",
     "dev": "node server/index.js",
     "seed": "node server/seed.js",
-    "build": "cd client && npm run build"
+    "reset": "node server/reset.js"
   },
   "keywords": [],
   "author": "Hustlenix",

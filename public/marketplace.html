@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marketplace — resale pixels | The Crore Rupee Homepage</title>
+<meta name="description" content="Buy and sell claimed pixels on the Crore Rupee Homepage marketplace. The resale twist on the 2005 internet classic.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-V0YNPC40MM"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-V0YNPC40MM');</script>
+</head>
+<body>
+
+<div class="ticker" aria-hidden="true"><div class="ticker-inner" id="ticker-inner"></div></div>
+
+<header class="site-header">
+  <div class="container header-row">
+    <a class="logo" href="/" aria-label="The Crore Rupee Homepage — home">
+      <span class="logo-mark" aria-hidden="true">₹</span>
+      <span class="logo-text">CRORe RUPEE HOMEPAGE
+        <span class="sub"><strong>1 crore pixels</strong> · ₹10 per pixel · Own a piece of <strong>Indian internet history</strong></span>
+      </span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="/">Homepage</a>
+      <a href="/">Buy Pixels</a>
+      <a href="/marketplace.html" aria-current="page">Marketplace</a>
+      <a href="/pixel-list.html">Pixel List</a>
+      <a href="/faq.html">FAQ</a>
+      <a href="/press.html">Press</a>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+  <section class="page-title">
+    <h1>🔄 The Marketplace</h1>
+    <p>Owned pixels, on sale. The 2005 idea never had this — buy a spot someone else claimed, or flip your own for a profit (75% of the sale is yours).</p>
+  </section>
+  <div class="market-grid" id="market-grid"><p style="color:var(--text-soft);font-weight:600">Loading listings…</p></div>
+</main>
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <h4>The Crore Rupee Homepage</h4>
+        <p>1 crore pixels, one permanent canvas, owned by the people of the internet. Inspired by the 2005 Million Dollar Homepage — made in India, 2026.</p>
+        <p>🇮🇳 Made in India · ₹10 per pixel · Forever permanent</p>
+      </div>
+      <div>
+        <h4>Explore</h4>
+        <a href="/">The Canvas</a>
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/pixel-list.html">Pixel List</a>
+        <a href="/testimonials.html">Testimonials</a>
+      </div>
+      <div>
+        <h4>Info</h4>
+        <a href="/faq.html">FAQ</a>
+        <a href="/press.html">Press Kit</a>
+        <a href="/terms.html">Terms &amp; Policy</a>
+        <a href="mailto:hello@crorerupeehomepage.com">hello@crorerupeehomepage.com</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 The Crore Rupee Homepage. All pixels reserved.</span>
+      <span>Own a piece of Indian internet history.</span>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status"></div>
+<div class="modal-backdrop" id="buy-backdrop" style="display:none">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Buy from marketplace">
+    <div class="modal-head">
+      <div><h3 id="mk-title">Buy this area</h3><div class="coords" id="mk-coords"></div></div>
+      <button class="modal-close" id="mk-close" aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="price-banner">
+        <span class="px-info" id="mk-info"></span>
+        <span class="px-price" id="mk-price"></span>
+      </div>
+      <div class="form-error" id="mk-error"></div>
+      <div class="field"><label for="mk-name">Your display name</label><input type="text" id="mk-name" maxlength="40" placeholder="e.g. Rahul, Chai Point"></div>
+      <div class="field"><label for="mk-contact">Email or phone</label><input type="text" id="mk-contact" maxlength="60" placeholder="you@example.com or +91..."></div>
+      <div class="upi-sheet" id="mk-upi" style="display:none">
+        <div class="upi-logo">UPI</div>
+        <div class="upi-amount" id="mk-upi-amount"></div>
+        <div class="upi-to">paying to <b>demo@crorerupee</b></div>
+        <div class="upi-note">🧪 Demo payment — no real money moves in this POC. 75% goes to the seller, 25% keeps the canvas running.</div>
+        <button class="btn btn-green" id="mk-pay" style="width:100%">Pay · Demo</button>
+      </div>
+      <div class="success-view" id="mk-success" style="display:none">
+        <div class="success-check">✓</div>
+        <h3>Area acquired!</h3>
+        <p id="mk-success-msg"></p>
+      </div>
+    </div>
+    <div class="modal-foot" id="mk-foot">
+      <button class="btn" id="mk-cancel">Cancel</button>
+      <button class="btn btn-primary" id="mk-next">Continue to payment →</button>
+    </div>
+  </div>
+</div>
+
+<script src="/site.js"></script>
+<script src="/marketplace.js"></script>
+</body>
+</html>

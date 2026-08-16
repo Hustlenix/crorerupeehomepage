@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixel List — every area on the canvas | The Crore Rupee Homepage</title>
+<meta name="description" content="The public ledger of the Crore Rupee Homepage — every area ever claimed, with owner, size, location and price.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-V0YNPC40MM"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-V0YNPC40MM');</script>
+</head>
+<body>
+
+<div class="ticker" aria-hidden="true"><div class="ticker-inner" id="ticker-inner"></div></div>
+
+<header class="site-header">
+  <div class="container header-row">
+    <a class="logo" href="/" aria-label="The Crore Rupee Homepage — home">
+      <span class="logo-mark" aria-hidden="true">₹</span>
+      <span class="logo-text">CRORe RUPEE HOMEPAGE
+        <span class="sub"><strong>1 crore pixels</strong> · ₹10 per pixel · Own a piece of <strong>Indian internet history</strong></span>
+      </span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="/">Homepage</a>
+      <a href="/">Buy Pixels</a>
+      <a href="/marketplace.html">Marketplace</a>
+      <a href="/pixel-list.html" aria-current="page">Pixel List</a>
+      <a href="/faq.html">FAQ</a>
+      <a href="/press.html">Press</a>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+  <section class="page-title">
+    <h1>📜 The Pixel List</h1>
+    <p>The public ledger. Every area ever claimed on the canvas — who owns it, where it is, and what it cost. History in table form.</p>
+  </section>
+  <div class="list-toolbar">
+    <input type="text" id="search" placeholder="Search by owner name or area #…" aria-label="Search the pixel list">
+    <span id="count" style="font-size:13px;font-weight:700;color:var(--text-soft)"></span>
+  </div>
+  <div class="table-wrap">
+    <table class="ledger">
+      <thead>
+        <tr>
+          <th>#</th><th>Owner</th><th>Coords</th><th>Size</th><th>Pixels</th><th>Content</th><th>Bought for</th><th>Date</th>
+        </tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="8" style="text-align:center;color:var(--text-soft);font-weight:600">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <h4>The Crore Rupee Homepage</h4>
+        <p>1 crore pixels, one permanent canvas, owned by the people of the internet. Inspired by the 2005 Million Dollar Homepage — made in India, 2026.</p>
+        <p>🇮🇳 Made in India · ₹10 per pixel · Forever permanent</p>
+      </div>
+      <div>
+        <h4>Explore</h4>
+        <a href="/">The Canvas</a>
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/pixel-list.html">Pixel List</a>
+        <a href="/testimonials.html">Testimonials</a>
+      </div>
+      <div>
+        <h4>Info</h4>
+        <a href="/faq.html">FAQ</a>
+        <a href="/press.html">Press Kit</a>
+        <a href="/terms.html">Terms &amp; Policy</a>
+        <a href="mailto:hello@crorerupeehomepage.com">hello@crorerupeehomepage.com</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 The Crore Rupee Homepage. All pixels reserved.</span>
+      <span>Own a piece of Indian internet history.</span>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/site.js"></script>
+<script src="/pixel-list.js"></script>
+</body>
+</html>

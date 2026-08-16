@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Crore Rupee Homepage — 1 crore pixels, ₹10 each</title>
+<meta name="description" content="The Crore Rupee Homepage. 1 crore pixels, ₹10 per pixel. Own a permanent piece of Indian internet history on one giant canvas.">
+<meta property="og:title" content="The Crore Rupee Homepage">
+<meta property="og:description" content="1 crore pixels · ₹10 per pixel · Own a piece of Indian internet history.">
+<meta property="og:image" content="/og.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-V0YNPC40MM"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-V0YNPC40MM');</script>
+</head>
+<body>
+
+<div class="ticker" id="ticker" aria-hidden="true"><div class="ticker-inner" id="ticker-inner"></div></div>
+
+<header class="site-header">
+  <div class="container header-row">
+    <a class="logo" href="/" aria-label="The Crore Rupee Homepage — home">
+      <span class="logo-mark" aria-hidden="true">₹</span>
+      <span class="logo-text">CRORe RUPEE HOMEPAGE
+        <span class="sub"><strong>1 crore pixels</strong> · ₹10 per pixel · Own a piece of <strong>Indian internet history</strong></span>
+      </span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="/" aria-current="page">Homepage</a>
+      <a href="/" data-scroll="canvas" id="nav-buy">Buy Pixels</a>
+      <a href="/marketplace.html">Marketplace</a>
+      <a href="/pixel-list.html">Pixel List</a>
+      <a href="/faq.html">FAQ</a>
+      <a href="/press.html">Press</a>
+      <span class="made-in" title="Built with pride in India">🇮🇳 Made in India</span>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="container">
+    <section class="hero-strip" aria-labelledby="page-title">
+      <h1 id="page-title">The Homepage India <span>Owns.</span></h1>
+      <p class="tagline">10,000,000 pixels. One canvas. Yours forever. Pick a spot, claim it, it becomes internet history.</p>
+    </section>
+
+    <section class="stats-bar" id="stats-bar" aria-label="Canvas statistics">
+      <div class="stat"><span class="label">Sold</span><span class="value sold" id="stat-sold">0</span></div>
+      <div class="stat"><span class="label">Available</span><span class="value left" id="stat-left">1,00,00,000</span></div>
+      <div class="stat"><span class="label">Areas claimed</span><span class="value" id="stat-areas">0</span></div>
+      <div class="progress">
+        <div class="progress-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" aria-label="Percent of canvas sold">
+          <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+        </div>
+        <div class="progress-note" id="progress-note">0% of Indian internet history claimed</div>
+      </div>
+    </section>
+
+    <section class="canvas-layout" id="canvas">
+      <div class="canvas-frame">
+        <div class="canvas-toolbar">
+          <span class="mode-hint" id="mode-hint">Scroll to zoom · Drag to pan · <strong>Click an empty spot to claim it</strong></span>
+          <button class="btn btn-primary btn-sm" id="btn-buy" aria-pressed="false">🖱️ Select &amp; Buy Pixels</button>
+        </div>
+        <div id="canvas-wrap">
+          <canvas id="canvas-el" aria-label="The 1 crore pixel canvas. Zoom in to explore owned areas, or select an empty rectangle to buy."></canvas>
+          <div id="canvas-tooltip" role="tooltip"></div>
+          <span class="canvas-zoom-hint">scroll / pinch to zoom</span>
+        </div>
+      </div>
+
+      <aside class="sidebar">
+        <section class="panel" aria-labelledby="wall-title">
+          <h2 id="wall-title"><span class="emoji">🏆</span> Wall of Fame</h2>
+          <div id="wall-list"><p style="font-size:13px;color:var(--text-soft)">Loading...</p></div>
+        </section>
+        <section class="panel" aria-labelledby="feed-title">
+          <h2 id="feed-title"><span class="emoji">📣</span> Live on the canvas</h2>
+          <div class="feed-list" id="feed-list"><p style="font-size:13px;color:var(--text-soft)">Loading...</p></div>
+        </section>
+        <section class="panel how-it-works" aria-labelledby="how-title">
+          <h2 id="how-title"><span class="emoji">✍️</span> How it works</h2>
+          <ol>
+            <li>Drag a rectangle on the canvas — any size, minimum 10×10 pixels.</li>
+            <li>Pay ₹10 per pixel (demo payment in the POC — no real money).</li>
+            <li>Add a color, emoji, text or image with a link. It stays forever.</li>
+          </ol>
+        </section>
+      </aside>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <h4>The Crore Rupee Homepage</h4>
+        <p>1 crore pixels, one permanent canvas, owned by the people of the internet. Inspired by the 2005 Million Dollar Homepage — made in India, 2026.</p>
+        <p>🇮🇳 Made in India · ₹10 per pixel · Forever permanent</p>
+      </div>
+      <div>
+        <h4>Explore</h4>
+        <a href="/">The Canvas</a>
+        <a href="/marketplace.html">Marketplace</a>
+        <a href="/pixel-list.html">Pixel List</a>
+        <a href="/testimonials.html">Testimonials</a>
+      </div>
+      <div>
+        <h4>Info</h4>
+        <a href="/faq.html">FAQ</a>
+        <a href="/press.html">Press Kit</a>
+        <a href="/terms.html">Terms &amp; Policy</a>
+        <a href="mailto:hello@crorerupeehomepage.com">hello@crorerupeehomepage.com</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 The Crore Rupee Homepage. All pixels reserved.</span>
+      <span>Own a piece of Indian internet history.</span>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/site.js"></script>
+<script src="/home.js"></script>
+</body>
+</html>

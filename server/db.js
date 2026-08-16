@@ -2,7 +2,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resaleSplit } from './rules.js';
+import { resaleSplit, LISTING_TTL_DAYS, FLAG_AUTO_HIDE_THRESHOLD, FOUNDER_BADGE_LIMIT } from './rules.js';
+
+const HIDE_LIMIT = FLAG_AUTO_HIDE_THRESHOLD;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '..', 'data');
@@ -72,22 +74,35 @@ export function getAreaById(id) {
   return db.prepare('SELECT * FROM areas WHERE id = ?').get(id);
 }
 
+export function expireStaleListings() {
+  const cutoff = new Date(Date.now() - LISTING_TTL_DAYS * 24 * 3600 * 1000).toISOString();
+  const r = db.prepare("UPDATE listings SET status = 'expired' WHERE status = 'active' AND created_at < ?").run(cutoff);
+  return Number(r.changes);
+}
+
 export function getPublicAreas() {
   return db
-    .prepare('SELECT id, x, y, w, h, kind, color, emoji, text_content, link, image_path, owner_name, content_removed, created_at FROM areas ORDER BY id ASC')
-    .all()
+    .prepare(
+      `SELECT id, x, y, w, h, kind, color, emoji, text_content, link, image_path, owner_name, content_removed, created_at
+       FROM areas WHERE flag_count < ? ORDER BY id ASC`
+    )
+    .all(HIDE_LIMIT)
     .map((a) => ({ ...a, image_url: a.image_path ? `/uploads/${a.image_path}` : null }));
 }
 
 export function getActiveListingByArea(areaId) {
-  return db.prepare("SELECT * FROM listings WHERE area_id = ? AND status = 'active'").get(areaId);
+  return db.prepare("SELECT * FROM listings WHERE area_id = ? AND status = 'active' AND created_at >= ?").get(areaId, new Date(Date.now() - LISTING_TTL_DAYS * 24 * 3600 * 1000).toISOString());
+}
+
+export function isFounderArea(areaId) {
+  return Number(areaId) <= FOUNDER_BADGE_LIMIT;
 }
 
 export function getStats() {
   const areas = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(pixels), 0) AS px, COALESCE(SUM(purchase_price), 0) AS initial FROM areas').get();
   const fees = db.prepare("SELECT COALESCE(SUM(amount), 0) AS edit_earned FROM transactions WHERE type = 'edit'").get();
   const resale = db.prepare("SELECT COALESCE(SUM(platform_fee), 0) AS fee FROM transactions WHERE type = 'resale'").get();
-  const listings = db.prepare("SELECT COUNT(*) AS n FROM listings WHERE status = 'active'").get();
+  const listings = db.prepare("SELECT COUNT(*) AS n FROM listings WHERE status = 'active' AND created_at >= ?").get(new Date(Date.now() - LISTING_TTL_DAYS * 24 * 3600 * 1000).toISOString());
   const flags = db.prepare('SELECT COUNT(*) AS n FROM flags').get();
   const edits = db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE type = 'edit'").get();
   const resales = db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE type = 'resale'").get();
@@ -105,7 +120,48 @@ export function getStats() {
     flagCount: flags.n,
     editCount: edits.n,
     resaleCount: resales.n,
+    founderLimit: FOUNDER_BADGE_LIMIT,
   };
+}
+
+export function getLeaderboard(limit = 5) {
+  return db
+    .prepare(
+      `SELECT actor_name AS owner_name, SUM(amount) AS spend, COUNT(DISTINCT area_id) AS areas
+       FROM transactions WHERE type IN ('purchase', 'resale')
+       GROUP BY actor_name ORDER BY spend DESC, MAX(id) ASC LIMIT ?`
+    )
+    .all(limit)
+    .map((r) => {
+      const first = db.prepare('SELECT MIN(id) AS first FROM areas WHERE owner_name = ?').get(r.owner_name);
+      return { ...r, founder: first.first !== null && first.first <= FOUNDER_BADGE_LIMIT };
+    });
+}
+
+export function getUserSummary(ownerName) {
+  const areas = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(pixels), 0) AS px, COALESCE(SUM(purchase_price), 0) AS spent FROM areas WHERE owner_name = ?').get(ownerName);
+  const first = db.prepare('SELECT MIN(id) AS first FROM areas WHERE owner_name = ?').get(ownerName);
+  const purchases = db.prepare("SELECT COALESCE(SUM(amount), 0) AS paid FROM transactions WHERE type IN ('purchase','resale') AND actor_name = ?").get(ownerName);
+  return {
+    name: ownerName,
+    areaCount: areas.n,
+    pixels: areas.px,
+    spentOnAreas: areas.spent,
+    totalPaid: purchases.paid,
+    founder: first.first !== null && first.first <= FOUNDER_BADGE_LIMIT,
+  };
+}
+
+export function getUserAreas(ownerName) {
+  return db
+    .prepare(
+      `SELECT a.id, a.x, a.y, a.w, a.h, a.kind, a.color, a.emoji, a.text_content, a.link, a.image_path, a.owner_name, a.content_removed, a.created_at, a.purchase_price,
+              l.id AS listing_id, l.price AS listing_price
+       FROM areas a LEFT JOIN listings l ON l.area_id = a.id AND l.status = 'active' AND l.created_at >= ?
+       WHERE a.owner_name = ? ORDER BY a.id ASC`
+    )
+    .all(new Date(Date.now() - LISTING_TTL_DAYS * 24 * 3600 * 1000).toISOString(), ownerName)
+    .map((r) => ({ ...r, image_url: r.image_path ? `/uploads/${r.image_path}` : null }));
 }
 
 export function getFeed(limit = 50) {
@@ -113,17 +169,18 @@ export function getFeed(limit = 50) {
     .prepare(
       `SELECT t.id, t.type, t.amount, t.actor_name, t.created_at, a.x, a.y, a.w, a.h, a.kind, a.owner_name AS area_owner
        FROM transactions t JOIN areas a ON a.id = t.area_id
+       WHERE a.flag_count < ?
        ORDER BY t.id DESC LIMIT ?`
     )
-    .all(limit);
+    .all(HIDE_LIMIT, limit);
   const listings = db
     .prepare(
       `SELECT l.id, 'listed' AS type, l.price AS amount, l.seller_name AS actor_name, l.created_at, a.x, a.y, a.w, a.h, a.kind, a.owner_name AS area_owner
        FROM listings l JOIN areas a ON a.id = l.area_id
-       WHERE l.status = 'active'
+       WHERE l.status = 'active' AND l.created_at >= ? AND a.flag_count < ?
        ORDER BY l.id DESC LIMIT ?`
     )
-    .all(limit);
+    .all(new Date(Date.now() - LISTING_TTL_DAYS * 24 * 3600 * 1000).toISOString(), HIDE_LIMIT, limit);
   return [...txns, ...listings]
     .sort((a, b) => b.id - a.id)
     .slice(0, limit)
@@ -135,10 +192,10 @@ export function getMarketplace() {
     .prepare(
       `SELECT l.id AS listing_id, l.price, l.seller_name, l.created_at, a.id AS area_id, a.x, a.y, a.w, a.h, a.kind, a.color, a.emoji, a.text_content, a.link, a.image_path, a.owner_name
        FROM listings l JOIN areas a ON a.id = l.area_id
-       WHERE l.status = 'active'
+       WHERE l.status = 'active' AND l.created_at >= ? AND a.flag_count < ?
        ORDER BY l.created_at DESC`
     )
-    .all()
+    .all(new Date(Date.now() - LISTING_TTL_DAYS * 24 * 3600 * 1000).toISOString(), HIDE_LIMIT)
     .map((r) => ({ ...r, image_url: r.image_path ? `/uploads/${r.image_path}` : null }));
 }
 
@@ -179,6 +236,18 @@ export function recordEdit(areaId, amount, actorName) {
 export function addFlag(areaId, reason) {
   db.prepare('UPDATE areas SET flag_count = flag_count + 1 WHERE id = ?').run(areaId);
   db.prepare('INSERT INTO flags (area_id, reason, created_at) VALUES (?, ?, ?)').run(areaId, reason, nowIso());
+  const area = getAreaById(areaId);
+  if (area.flag_count >= FLAG_AUTO_HIDE_THRESHOLD) {
+    removeAreaContent(areaId);
+    return { autoHidden: true };
+  }
+  return { autoHidden: false };
+}
+
+export function restoreAreaContent(areaId) {
+  db.prepare(
+    "UPDATE areas SET content_removed = 0, kind = 'color', color = '#94a3b8', emoji = NULL, text_content = NULL, link = NULL, image_path = NULL WHERE id = ?"
+  ).run(areaId);
 }
 
 export function listArea(areaId, price, sellerName) {

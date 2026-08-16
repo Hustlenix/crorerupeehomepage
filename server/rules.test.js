@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   CANVAS_W, CANVAS_H, TOTAL_PIXELS, PIXEL_PRICE, MIN_SELECT,
   rectPixels, rectPrice, editPrice, resaleSplit, rectsOverlap, validateRect,
+  GENESIS_BLOCK, LISTING_TTL_DAYS, FLAG_AUTO_HIDE_THRESHOLD, FOUNDER_BADGE_LIMIT,
+  checkTextPolicy,
 } from './rules.js';
 
 test('canvas math: 3200x3125 = 10,000,000 pixels', () => {
@@ -52,4 +54,40 @@ test('validateRect returns price', () => {
   const v = validateRect({ x: 0, y: 0, w: 10, h: 10 });
   assert.equal(v.pixels, 100);
   assert.equal(v.price, 1000);
+});
+
+test('genesis block: reserved top-left 100x100', () => {
+  assert.deepEqual(GENESIS_BLOCK, { x: 0, y: 0, w: 100, h: 100 });
+  assert.equal(GENESIS_BLOCK.w * GENESIS_BLOCK.h * PIXEL_PRICE, 100000);
+});
+
+test('listing TTL and auto-hide thresholds', () => {
+  assert.equal(LISTING_TTL_DAYS, 45);
+  assert.equal(FLAG_AUTO_HIDE_THRESHOLD, 5);
+  assert.equal(FOUNDER_BADGE_LIMIT, 100);
+});
+
+test('text policy: profanity blocked', () => {
+  assert.ok(checkTextPolicy('fuck this site') !== null);
+  assert.ok(checkTextPolicy('Hello world') === null);
+  assert.ok(checkTextPolicy('chutiya move bro') !== null);
+  assert.ok(checkTextPolicy('MADARCHOD') !== null);
+});
+
+test('text policy: political ads blocked', () => {
+  assert.ok(checkTextPolicy('Vote for BJP') !== null);
+  assert.ok(checkTextPolicy('Modi for PM') !== null);
+  assert.ok(checkTextPolicy('chai shop near me') === null);
+});
+
+test('text policy: gambling and loans blocked', () => {
+  assert.ok(checkTextPolicy('Best casino in Goa') !== null);
+  assert.ok(checkTextPolicy('Instant loan no paperwork') !== null);
+  assert.ok(checkTextPolicy('Satta matka king') !== null);
+  assert.ok(checkTextPolicy('Biryani Palace — order now') === null);
+});
+
+test('text policy: word boundaries respected', () => {
+  assert.ok(checkTextPolicy('best software in India') === null); // "bet" inside "best" must not trip
+  assert.ok(checkTextPolicy('they loaned me a book') === null); // "loan" as unrelated substring inside "loaned"? banned keyword is exact word "loan"
 });

@@ -8,6 +8,43 @@ export const RESALE_FEE_RATE = 0.25; // platform keeps 25% of resale
 export const MAX_AREA_PIXELS = 250 * 250; // sanity cap: 62,500 px (Rs. 6,25,000)
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
+export const GENESIS_BLOCK = { x: 0, y: 0, w: 100, h: 100 }; // reserved top-left 100x100
+export const LISTING_TTL_DAYS = 45; // auto-delist after 45 days
+export const FLAG_AUTO_HIDE_THRESHOLD = 5; // 5+ reports hides content instantly
+export const FOUNDER_BADGE_LIMIT = 100; // first 100 areas get a permanent Founder badge
+export const WALL_OF_FAME_SIZE = 5;
+
+export const PROFANITY_WORDS = [
+  'fuck', 'shit', 'bitch', 'asshole', 'cunt', 'dick', 'pussy', 'whore', 'slut', 'bastard',
+  'bhenchod', 'madarchod', 'chutiya', 'gandu', 'haramkhor', 'randi', 'lund', 'kamina', 'behenchod',
+];
+
+export const BANNED_KEYWORDS = [
+  // political ads — banned to keep the monument neutral
+  'bjp', 'congress', 'aap', 'tmc', 'dmk', 'rss', 'modi', 'rahul gandhi', 'kejriwal', 'namo',
+  // gambling, betting, loans — banned, they cheapen the monument
+  'casino', 'gambling', 'satta', 'matka', 'poker', 'lottery', 'jackpot', 'roulette', 'betting',
+  'loan', 'lending', 'payday', 'emi', 'credit card', 'gold loan', 'personal loan', 'instant loan',
+];
+
+function wordBoundaryRe(word) {
+  return new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+}
+
+function textMatchesAny(text, words) {
+  const t = ' ' + text.toLowerCase().replace(/\s+/g, ' ').trim() + ' ';
+  return words.find((w) => wordBoundaryRe(w).test(t));
+}
+
+export function checkTextPolicy(text) {
+  if (!text) return null;
+  const profane = textMatchesAny(text, PROFANITY_WORDS);
+  if (profane) return `That contains a blocked word. Keep it family-friendly — this is internet history.`;
+  const banned = textMatchesAny(text, BANNED_KEYWORDS);
+  if (banned) return `That content isn't allowed on the canvas (no political ads, gambling or loan pitches).`;
+  return null;
+}
+
 export const CANVAS_STR = `${CANVAS_W} \u00d7 ${CANVAS_H}`;
 export const CRORE = TOTAL_PIXELS / 10000000;
 

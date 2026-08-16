@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin — The Crore Rupee Homepage</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="container header-row">
+    <a class="logo" href="/" aria-label="Back to the homepage">
+      <span class="logo-mark" aria-hidden="true">₹</span>
+      <span class="logo-text">CRORe RUPEE HOMEPAGE<span class="sub">Admin console</span></span>
+    </a>
+    <nav class="site-nav"><a href="/">← Back to canvas</a></nav>
+  </div>
+</header>
+
+<main class="container">
+  <section class="admin-login" id="login-box">
+    <h1>🔐 Admin</h1>
+    <div class="field"><label for="admin-key">Admin key</label><input type="password" id="admin-key" placeholder="Enter the admin key"></div>
+    <button class="btn btn-primary" id="admin-login" style="width:100%">Unlock</button>
+    <div class="form-error" id="admin-error"></div>
+  </section>
+
+  <section id="admin-panel" style="display:none">
+    <div class="page-title">
+      <h1>🚩 Flagged areas</h1>
+      <p>Review reports. Removing content keeps the ownership record; restoring shows a neutral tile.</p>
+    </div>
+    <div id="flag-list"><p style="color:var(--text-soft);font-weight:600">Loading…</p></div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/site.js"></script>
+<script src="/admin.js"></script>
+</body>
+</html>
