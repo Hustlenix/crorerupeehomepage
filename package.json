@@ -1,0 +1,22 @@
+{
+  "name": "crorerupeehomepage",
+  "version": "0.1.0",
+  "description": "The Crore Rupee Homepage - 1 crore pixels, Rs.10 each",
+  "main": "server/index.js",
+  "scripts": {
+    "test": "node --test server/",
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "seed": "node server/seed.js",
+    "build": "cd client && npm run build"
+  },
+  "keywords": [],
+  "author": "Hustlenix",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.6.2",
+    "multer": "^2.2.0"
+  }
+}
