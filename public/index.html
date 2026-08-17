@@ -36,6 +36,7 @@
       <a href="/pixel-list.html">Pixel List</a>
       <a href="/faq.html">FAQ</a>
       <a href="/press.html">Press</a>
+      <button class="nav-live-btn" id="btn-live" aria-haspopup="dialog">📣 Live</button>
       <span class="made-in" title="Built with pride in India">🇮🇳 Made in India</span>
     </nav>
   </div>
@@ -60,37 +61,51 @@
       </div>
     </section>
 
-    <section class="canvas-layout" id="canvas">
-      <div class="canvas-frame">
-        <div class="canvas-toolbar">
-          <span class="mode-hint" id="mode-hint">Scroll to zoom · Drag to pan · <strong>Click an empty spot to claim it</strong></span>
-          <button class="btn btn-primary btn-sm" id="btn-buy" aria-pressed="false">🖱️ Select &amp; Buy Pixels</button>
-        </div>
-        <div id="canvas-wrap">
-          <canvas id="canvas-el" aria-label="The 1 crore pixel canvas. Zoom in to explore owned areas, or select an empty rectangle to buy."></canvas>
-          <div id="canvas-tooltip" role="tooltip"></div>
-          <span class="canvas-zoom-hint">scroll / pinch to zoom</span>
+    <section class="canvas-frame canvas-frame-wide" id="canvas">
+      <div class="canvas-toolbar">
+        <span class="mode-hint" id="mode-hint">Scroll to zoom · Drag to pan · <strong>Click an empty spot to claim it</strong></span>
+        <button class="btn btn-primary btn-sm" id="btn-buy" aria-pressed="false">🖱️ Select &amp; Buy Pixels</button>
+      </div>
+      <div id="canvas-wrap">
+        <canvas id="canvas-el" aria-label="The 1 crore pixel canvas. Zoom in to explore owned areas, or select an empty rectangle to buy."></canvas>
+        <div id="canvas-tooltip" role="tooltip"></div>
+        <span class="canvas-zoom-hint">scroll / pinch to zoom</span>
+      </div>
+      <div class="canvas-bottom-bar">
+        <div class="time-machine" id="time-machine">
+          <span class="tm-icon" aria-hidden="true">⏳</span>
+          <span class="tm-label">Time machine</span>
+          <input type="range" id="time-slider" min="0" max="30" value="30" aria-label="Scrub back through the canvas's history">
+          <span class="tm-value" id="time-label">Now</span>
+          <button class="btn btn-sm btn-outline tm-now" id="time-now">Now</button>
         </div>
       </div>
+    </section>
 
-      <aside class="sidebar">
-        <section class="panel" aria-labelledby="wall-title">
-          <h2 id="wall-title"><span class="emoji">🏆</span> Wall of Fame</h2>
-          <div id="wall-list"><p style="font-size:13px;color:var(--text-soft)">Loading...</p></div>
-        </section>
-        <section class="panel" aria-labelledby="feed-title">
-          <h2 id="feed-title"><span class="emoji">📣</span> Live on the canvas</h2>
-          <div class="feed-list" id="feed-list"><p style="font-size:13px;color:var(--text-soft)">Loading...</p></div>
-        </section>
-        <section class="panel how-it-works" aria-labelledby="how-title">
-          <h2 id="how-title"><span class="emoji">✍️</span> How it works</h2>
-          <ol>
-            <li>Drag a rectangle on the canvas — any size, minimum 10×10 pixels.</li>
-            <li>Pay ₹10 per pixel (demo payment in the POC — no real money).</li>
-            <li>Add a color, emoji, text or image with a link. It stays forever.</li>
-          </ol>
-        </section>
-      </aside>
+    <section class="below-grid" aria-label="Canvas community">
+      <section class="panel" aria-labelledby="wall-title">
+        <h2 id="wall-title"><span class="emoji">🏆</span> Top Landowners</h2>
+        <div id="wall-list"><p style="font-size:13px;color:var(--text-soft)">Loading...</p></div>
+      </section>
+      <section class="panel how-it-works" aria-labelledby="how-title">
+        <h2 id="how-title"><span class="emoji">✍️</span> How it works</h2>
+        <ol>
+          <li>Drag a rectangle on the canvas — any size, minimum 10×10 pixels.</li>
+          <li>Pay ₹10 per pixel (₹30 for animated GIFs). Demo payment in the POC — no real money.</li>
+          <li>Add a color, emoji, text, image or GIF with a link. It stays forever.</li>
+        </ol>
+      </section>
+      <section class="panel genesis-facts" aria-labelledby="facts-title">
+        <h2 id="facts-title"><span class="emoji">📜</span> Genesis &amp; legends</h2>
+        <ul class="facts-list">
+          <li><b>Area #1 — the Genesis Block:</b> the first 10,000 pixels, reserved by the house.</li>
+          <li><b>★ Founder badge:</b> the first 100 buyers are founders of this canvas, forever.</li>
+          <li><b>✓ Verified:</b> link your X / LinkedIn and get a verified mark on your area.</li>
+          <li><b>🟡 Golden borders:</b> areas on the marketplace pulse gold — grab them before someone else does.</li>
+          <li><b>⏳ Time machine:</b> scrub the slider to watch the canvas grow from the very beginning.</li>
+          <li><b>🔥 The final 1%:</b> the last pixels go to a live auction. No bots, no snipers.</li>
+        </ul>
+      </section>
     </section>
   </div>
 </main>
@@ -124,6 +139,16 @@
     </div>
   </div>
 </footer>
+
+<div class="drawer" id="live-drawer" aria-hidden="true">
+  <div class="drawer-panel" role="dialog" aria-modal="false" aria-label="Live feed">
+    <div class="drawer-head">
+      <h2><span class="emoji">📣</span> Live on the canvas</h2>
+      <button class="drawer-close" id="drawer-close" aria-label="Close live feed">×</button>
+    </div>
+    <div class="feed-list" id="feed-list"><p style="font-size:13px;color:var(--text-soft)">Loading...</p></div>
+  </div>
+</div>
 
 <div class="toast" id="toast" role="status"></div>
 

@@ -1,7 +1,8 @@
 export const CANVAS_W = 3200;
 export const CANVAS_H = 3125;
 export const TOTAL_PIXELS = CANVAS_W * CANVAS_H; // 10,000,000 = 1 crore
-export const PIXEL_PRICE = 10; // Rs. per pixel, initial sale
+export const PIXEL_PRICE = 10; // Rs. per pixel, initial sale (static content)
+export const ANIMATED_PIXEL_PRICE = 30; // Rs. per pixel, animated GIF zones
 export const MIN_SELECT = 10; // minimum rectangle side in pixels
 export const EDIT_FEE_PER_PIXEL = 1; // Rs. per pixel edited
 export const RESALE_FEE_RATE = 0.25; // platform keeps 25% of resale
@@ -13,6 +14,9 @@ export const LISTING_TTL_DAYS = 45; // auto-delist after 45 days
 export const FLAG_AUTO_HIDE_THRESHOLD = 5; // 5+ reports hides content instantly
 export const FOUNDER_BADGE_LIMIT = 100; // first 100 areas get a permanent Founder badge
 export const WALL_OF_FAME_SIZE = 5;
+export const AUCTION_GUARD_FRACTION = 0.99; // sales halt at 99% — final 1% is auctioned live
+export const KINDS = ['color', 'emoji', 'text', 'image', 'gif'];
+export const HOUSE_OWNER = 'Canvas Landmarks'; // house-seeded landmark owner (excluded from leaderboards/revenue/founder)
 
 export const PROFANITY_WORDS = [
   'fuck', 'shit', 'bitch', 'asshole', 'cunt', 'dick', 'pussy', 'whore', 'slut', 'bastard',
@@ -52,8 +56,16 @@ export function rectPixels(x, y, w, h) {
   return w * h;
 }
 
-export function rectPrice(x, y, w, h) {
-  return w * h * PIXEL_PRICE;
+export function pixelPrice(kind) {
+  return kind === 'gif' ? ANIMATED_PIXEL_PRICE : PIXEL_PRICE;
+}
+
+export function rectPrice(x, y, w, h, kind) {
+  return w * h * pixelPrice(kind);
+}
+
+export function validateKind(kind) {
+  return KINDS.includes(kind);
 }
 
 export function editPrice(area) {

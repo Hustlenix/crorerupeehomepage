@@ -27,7 +27,30 @@ function chunk(type, data) {
   return Buffer.concat([len, body, crc]);
 }
 
-function hexToRgb(hex, fallback = [148, 163, 184]) {
+export function encodePng(width, height, rgb) {
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  let o = 0;
+  for (let y = 0; y < height; y++) {
+    raw[o++] = 0;
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 3;
+      raw[o++] = rgb[i];
+      raw[o++] = rgb[i + 1];
+      raw[o++] = rgb[i + 2];
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // color type RGB
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+  return Buffer.concat([SIGNATURE, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 6 })), chunk('IEND', Buffer.alloc(0))]);
+}
+
+export function hexToRgb(hex, fallback = [148, 163, 184]) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
   if (!m) return fallback;
   const n = parseInt(m[1], 16);
@@ -37,33 +60,50 @@ function hexToRgb(hex, fallback = [148, 163, 184]) {
 const IMAGE_AREA_RGB = [203, 208, 224]; // neutral slate for image areas
 const EMPTY_RGB = [250, 250, 252];
 
+// draws into a flat RGB buffer; rgba is an RGB buffer of width*height*3
+export function makeSurface(width, height) {
+  const buf = Buffer.alloc(width * height * 3);
+  return {
+    w: width,
+    h: height,
+    buf,
+    fillRect(x0, y0, x1, y1, rgb, alpha = 1) {
+      const cx0 = Math.max(0, Math.floor(x0));
+      const cy0 = Math.max(0, Math.floor(y0));
+      const cx1 = Math.min(width, Math.ceil(x1));
+      const cy1 = Math.min(height, Math.ceil(y1));
+      for (let y = cy0; y < cy1; y++) {
+        for (let x = cx0; x < cx1; x++) {
+          const i = (y * width + x) * 3;
+          if (alpha >= 1) {
+            buf[i] = rgb[0];
+            buf[i + 1] = rgb[1];
+            buf[i + 2] = rgb[2];
+          } else {
+            buf[i] = Math.round(rgb[0] * alpha + buf[i] * (1 - alpha));
+            buf[i + 1] = Math.round(rgb[1] * alpha + buf[i + 1] * (1 - alpha));
+            buf[i + 2] = Math.round(rgb[2] * alpha + buf[i + 2] * (1 - alpha));
+          }
+        }
+      }
+    },
+    png() {
+      return encodePng(width, height, buf);
+    },
+  };
+}
+
 export function renderCanvasPng({ width, height, areas, highlightAreaId = null }) {
   const sw = width / 3200;
   const sh = height / 3125;
-  const rgba = Buffer.alloc(width * height * 4);
+  const s = makeSurface(width, height);
 
-  const fill = (x0, y0, x1, y1, rgb) => {
-    const cx0 = Math.max(0, Math.floor(x0));
-    const cy0 = Math.max(0, Math.floor(y0));
-    const cx1 = Math.min(width, Math.ceil(x1));
-    const cy1 = Math.min(height, Math.ceil(y1));
-    for (let y = cy0; y < cy1; y++) {
-      for (let x = cx0; x < cx1; x++) {
-        const i = (y * width + x) * 4;
-        rgba[i] = rgb[0];
-        rgba[i + 1] = rgb[1];
-        rgba[i + 2] = rgb[2];
-        rgba[i + 3] = 255;
-      }
-    }
-  };
-
-  fill(0, 0, width, height, EMPTY_RGB);
+  s.fillRect(0, 0, width, height, EMPTY_RGB);
 
   for (const a of areas) {
     if (a.content_removed) continue;
     const rgb = a.kind === 'image' ? IMAGE_AREA_RGB : hexToRgb(a.color);
-    fill(a.x * sw, a.y * sh, (a.x + a.w) * sw, (a.y + a.h) * sh, rgb);
+    s.fillRect(a.x * sw, a.y * sh, (a.x + a.w) * sw, (a.y + a.h) * sh, rgb);
   }
 
   if (highlightAreaId !== null) {
@@ -75,33 +115,164 @@ export function renderCanvasPng({ width, height, areas, highlightAreaId = null }
       const bw = Math.max(1, a.w * sw);
       const bh = Math.max(1, a.h * sh);
       const t = Math.max(1, Math.round(Math.min(sw, sh) * 3));
-      fill(bx, by, bx + bw, by + t, rgb);
-      fill(bx, by + bh - t, bx + bw, by + bh, rgb);
-      fill(bx, by, bx + t, by + bh, rgb);
-      fill(bx + bw - t, by, bx + bw, by + bh, rgb);
+      s.fillRect(bx, by, bx + bw, by + t, rgb);
+      s.fillRect(bx, by + bh - t, bx + bw, by + bh, rgb);
+      s.fillRect(bx, by, bx + t, by + bh, rgb);
+      s.fillRect(bx + bw - t, bx + bw, bx + t, by + bh, rgb);
     }
   }
 
-  const raw = Buffer.alloc((width * 3 + 1) * height);
-  let o = 0;
-  for (let y = 0; y < height; y++) {
-    raw[o++] = 0;
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      raw[o++] = rgba[i];
-      raw[o++] = rgba[i + 1];
-      raw[o++] = rgba[i + 2];
+  return s.png();
+}
+
+// ---------------- 5x7 bitmap font (classic, public-domain style) ----------------
+// each glyph is 7 rows of 5 bits; '#' = ink
+const GLYPHS = {
+  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+  C: ['.###.', '#...#', '#....', '#....', '#....', '#...#', '.###.'],
+  D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
+  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+  F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
+  G: ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.####'],
+  H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  I: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '#####'],
+  J: ['..###', '...#.', '...#.', '...#.', '...#.', '#..#.', '.##..'],
+  K: ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
+  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+  M: ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#'],
+  N: ['#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#', '#...#'],
+  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+  Q: ['.###.', '#...#', '#...#', '#...#', '#.#.#', '#..#.', '.##.#'],
+  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+  S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+  U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  V: ['#...#', '#...#', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
+  W: ['#...#', '#...#', '#...#', '#.#.#', '#.#.#', '##.##', '#...#'],
+  X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
+  Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
+  Z: ['#####', '....#', '...#.', '..#..', '.#...', '#....', '#####'],
+  '0': ['.###.', '#...#', '#..##', '#.#.#', '##..#', '#...#', '.###.'],
+  '1': ['..#..', '.##..', '..#..', '..#..', '..#..', '..#..', '.###.'],
+  '2': ['.###.', '#...#', '....#', '..##.', '.#...', '#....', '#####'],
+  '3': ['.###.', '#...#', '....#', '..##.', '....#', '#...#', '.###.'],
+  '4': ['#...#', '#...#', '#...#', '#####', '....#', '....#', '....#'],
+  '5': ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
+  '6': ['..##.', '.#...', '#....', '####.', '#...#', '#...#', '.###.'],
+  '7': ['#####', '....#', '...#.', '..#..', '.#...', '.#...', '.#...'],
+  '8': ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
+  '9': ['.###.', '#...#', '#...#', '.####', '....#', '...#.', '.##..'],
+  ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....'],
+  ',': ['.....', '.....', '.....', '.....', '.....', '..#..', '.#...'],
+  '.': ['.....', '.....', '.....', '.....', '.....', '.....', '..#..'],
+  '!': ['..#..', '..#..', '..#..', '..#..', '..#..', '.....', '..#..'],
+  '-': ['.....', '.....', '.....', '.###.', '.....', '.....', '.....'],
+  "'": ['..#..', '..#..', '.....', '.....', '.....', '.....', '.....'],
+  '/': ['....#', '....#', '...#.', '..#..', '.#...', '#....', '#....'],
+  '\u20B9': ['.####', '.#...', '#####', '.#...', '#####', '.#...', '.#...'],
+};
+
+function glyphRows(ch) {
+  return GLYPHS[ch] || GLYPHS[' '];
+}
+
+// draws text centered horizontally at given baseline row (top-left y = baselineY)
+export function drawText(surface, text, { x, y, scale, color = [255, 255, 255], outline = [0, 0, 0] }) {
+  const adv = 6 * scale;
+  const chars = String(text).toUpperCase().split('');
+  const total = chars.length * adv - scale;
+  let cx = Math.round(x - total / 2);
+
+  for (let ci = 0; ci < chars.length; ci++) {
+    const rows = glyphRows(chars[ci]);
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < 5; c++) {
+        if (rows[r][c] !== '#') continue;
+        const px = cx + ci * adv + c * scale;
+        const py = y + r * scale;
+        if (outline) {
+          for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+            surface.fillRect(px + dx, py + dy, px + dx + scale, py + dy + scale, outline);
+          }
+        }
+        surface.fillRect(px, py, px + scale, py + scale, color);
+      }
     }
   }
+  return { width: total, height: 7 * scale };
+}
 
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 2; // color type RGB
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
+export function textWidth(text, scale) {
+  return String(text).length * 6 * scale - scale;
+}
 
-  return Buffer.concat([SIGNATURE, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 6 })), chunk('IEND', Buffer.alloc(0))]);
+// ---------------- Brag plate: dimmed canvas + spotlight on the buyer's area + pixel text ----------------
+export function renderBragPlate({ width, height, areas, areaId, pixelsText, subText }) {
+  const sw = width / 3200;
+  const sh = height / 3125;
+  const s = makeSurface(width, height);
+  const DIM = [15, 18, 40];
+
+  s.fillRect(0, 0, width, height, EMPTY_RGB);
+
+  const a = areas.find((x) => x.id === areaId);
+  if (a && !a.content_removed) {
+    // spotlight: draw every area, dimmed, then the target at full brightness
+    const bx = a.x * sw;
+    const by = a.y * sh;
+    const bw = Math.max(1, a.w * sw);
+    const bh = Math.max(1, a.h * sh);
+
+    for (const other of areas) {
+      if (other.content_removed || other.id === areaId) continue;
+      const rgb = other.kind === 'image' ? IMAGE_AREA_RGB : hexToRgb(other.color);
+      s.fillRect(other.x * sw, other.y * sh, (other.x + other.w) * sw, (other.y + other.h) * sh, DIM, 0.55);
+    }
+    // target full brightness
+    const rgb = a.kind === 'image' ? IMAGE_AREA_RGB : hexToRgb(a.color);
+    s.fillRect(bx, by, bx + bw, by + bh, rgb);
+
+    // spotlight border
+    const t = Math.max(2, Math.round(Math.min(sw, sh) * 4));
+    const gold = [250, 204, 21];
+    s.fillRect(bx, by, bx + bw, by + t, gold);
+    s.fillRect(bx, by + bh - t, bx + bw, by + bh, gold);
+    s.fillRect(bx, by, bx + t, by + bh, gold);
+    s.fillRect(bx + bw - t, by, bx + bw, by + bh, gold);
+
+    // dark band behind the text for readability
+    const bandH = 150;
+    s.fillRect(0, height - bandH, width, height, [10, 12, 30], 0.85);
+
+    // "I JUST BOUGHT 5,000 PIXELS" / "OF INDIAN INTERNET HISTORY"
+    const scale = Math.max(3, Math.floor(width / 420));
+    const line1 = `I JUST BOUGHT ${String(pixelsText || '').toUpperCase()} PIXELS`;
+    const line2 = (subText || 'OF INDIAN INTERNET HISTORY').toUpperCase();
+    const y1 = height - bandH + 36;
+    drawText(s, line1, { x: width / 2, y: y1, scale });
+    drawText(s, line2, { x: width / 2, y: y1 + 9 * scale, scale });
+  } else {
+    s.fillRect(0, 0, width, height, [10, 12, 30]);
+    const scale = Math.max(3, Math.floor(width / 420));
+    drawText(s, 'INDIAN INTERNET HISTORY', { x: width / 2, y: height / 2 - 20, scale });
+  }
+
+  return s.png();
+}
+
+// render a raw pixel grid (each cell = scale x scale) to a PNG — used for seeded landmarks
+export function renderPixelsPng({ width, height, cells, scale, palette }) {
+  const s = makeSurface(width, height);
+  for (let cy = 0; cy < cells.length; cy++) {
+    const row = cells[cy];
+    for (let cx = 0; cx < row.length; cx++) {
+      const ch = row[cx];
+      const rgb = palette[ch];
+      if (!rgb) continue;
+      s.fillRect(cx * scale, cy * scale, (cx + 1) * scale, (cy + 1) * scale, rgb);
+    }
+  }
+  return s.png();
 }

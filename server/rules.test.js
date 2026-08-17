@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CANVAS_W, CANVAS_H, TOTAL_PIXELS, PIXEL_PRICE, MIN_SELECT,
-  rectPixels, rectPrice, editPrice, resaleSplit, rectsOverlap, validateRect,
+  CANVAS_W, CANVAS_H, TOTAL_PIXELS, PIXEL_PRICE, ANIMATED_PIXEL_PRICE, MIN_SELECT,
+  rectPixels, rectPrice, pixelPrice, validateKind, editPrice, resaleSplit, rectsOverlap, validateRect,
   GENESIS_BLOCK, LISTING_TTL_DAYS, FLAG_AUTO_HIDE_THRESHOLD, FOUNDER_BADGE_LIMIT,
+  AUCTION_GUARD_FRACTION, HOUSE_OWNER, KINDS,
   checkTextPolicy,
 } from './rules.js';
 
@@ -12,11 +13,30 @@ test('canvas math: 3200x3125 = 10,000,000 pixels', () => {
   assert.equal(TOTAL_PIXELS, 10000000);
 });
 
-test('pricing: Rs.10/pixel', () => {
+test('pricing: Rs.10/pixel static, Rs.30/pixel animated', () => {
   assert.equal(PIXEL_PRICE, 10);
+  assert.equal(ANIMATED_PIXEL_PRICE, 30);
   assert.equal(rectPixels(0, 0, 100, 100), 10000);
   assert.equal(rectPrice(0, 0, 100, 100), 100000);
+  assert.equal(rectPrice(0, 0, 100, 100, 'color'), 100000);
+  assert.equal(rectPrice(0, 0, 100, 100, 'gif'), 300000);
+  assert.equal(pixelPrice('gif'), 30);
+  assert.equal(pixelPrice('text'), 10);
+  assert.equal(pixelPrice(undefined), 10);
   assert.equal(rectPrice(0, 0, 3200, 3125), 100000000); // full canvas = Rs. 10 crore
+});
+
+test('kinds: five content types, gif animated', () => {
+  assert.deepEqual(KINDS, ['color', 'emoji', 'text', 'image', 'gif']);
+  KINDS.forEach((k) => assert.ok(validateKind(k)));
+  assert.equal(validateKind('gif'), true);
+  assert.equal(validateKind('video'), false);
+  assert.equal(validateKind(null), false);
+});
+
+test('auction guard: sales halt at 99%', () => {
+  assert.equal(AUCTION_GUARD_FRACTION, 0.99);
+  assert.equal(HOUSE_OWNER, 'Canvas Landmarks');
 });
 
 test('edit fee: Rs.1/pixel of the area', () => {

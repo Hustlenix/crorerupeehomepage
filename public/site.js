@@ -115,6 +115,7 @@ function areaContentText(a) {
   if (a.kind === 'text') return a.text_content;
   if (a.kind === 'emoji') return a.emoji;
   if (a.kind === 'image') return '🖼️ Image';
+  if (a.kind === 'gif') return '🎞️ Animated GIF';
   return 'Colored area';
 }
 

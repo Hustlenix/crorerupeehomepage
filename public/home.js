@@ -20,6 +20,12 @@ const S = {
   lastAreasKey: '',
   dpr: 1,
   imgCache: new Map(), // url -> Promise<HTMLImageElement>
+  listed: new Map(), // areaId -> {price, seller}
+  gifs: new Map(), // areaId -> {frames, delays, frameMap, idx, t}
+  timeSlice: null, // Date threshold for the time machine (null = now)
+  timeMaxDays: 0,
+  lastGifTick: 0,
+  gifRedrawNeeded: false,
 };
 
 const MIN_SCALE_EXTRA = 1.15;
@@ -27,6 +33,16 @@ const MAX_SCALE = 64;
 const SELECT_COLOR = '#ff9933';
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function isDarkColor(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) < 150;
+}
 
 function worldToScreen(wx, wy) {
   return { x: wx * S.view.scale + S.view.ox, y: wy * S.view.scale + S.view.oy };
@@ -86,7 +102,7 @@ function draw() {
   const H = S.wrap.clientHeight;
   ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#fbfbf9';
+  ctx.fillStyle = '#ffffff'; // the canvas is pure white — logos and memes pop on it
   ctx.fillRect(0, 0, W, H);
 
   const { scale, ox, oy } = S.view;
@@ -95,12 +111,12 @@ function draw() {
   const vx1 = (W - ox) / scale;
   const vy1 = (H - oy) / scale;
 
-  // grid
+  // faint grid — barely-there guides (4-6% opacity)
   if (scale >= 8) {
-    ctx.strokeStyle = 'rgba(20,20,46,0.06)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
     const step = scale >= 32 ? 10 : 50;
+    ctx.strokeStyle = scale >= 32 ? 'rgba(20,20,46,0.05)' : 'rgba(20,20,46,0.04)';
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
     for (let gx = Math.max(0, Math.floor(vx0 / step) * step); gx <= Math.min(S.info.width, vx1); gx += step) {
       const sx = Math.round(gx * scale + ox) + 0.5;
       ctx.moveTo(sx, 0);
@@ -114,8 +130,12 @@ function draw() {
     ctx.stroke();
   }
 
-  // areas
+  const inTimeSlice = (a) => !S.timeSlice || new Date(a.created_at) <= S.timeSlice;
+  const now = performance.now();
+
+  // areas — drawn borderless and contiguous: images bleed into each other
   for (const a of S.areas) {
+    if (!inTimeSlice(a)) continue;
     const sx0 = Math.round(a.x * scale + ox);
     const sy0 = Math.round(a.y * scale + oy);
     const sx1 = Math.ceil((a.x + a.w) * scale + ox);
@@ -126,7 +146,7 @@ function draw() {
     if (a.content_removed) {
       ctx.fillStyle = '#94a3b8';
       ctx.fillRect(sx0, sy0, dw, dh);
-    } else if (a.kind === 'image') {
+    } else if (a.kind === 'image' || a.kind === 'gif') {
       const img = S.images.get(a.image_url);
       if (img) {
         ctx.save();
@@ -140,8 +160,22 @@ function draw() {
         ctx.fillRect(sx0, sy0, dw, dh);
         loadImage(a.image_url).catch(() => {});
       }
+      // animated GIFs: paint the live frame on top
+      const gif = S.gifs.get(a.id);
+      if (a.kind === 'gif' && gif && gif.frames.length) {
+        const fr = gif.frames[gif.frameMap[gif.idx] ?? 0];
+        if (fr && fr.complete) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(sx0, sy0, dw, dh);
+          ctx.clip();
+          drawImageCover(ctx, fr, sx0, sy0, dw, dh);
+          ctx.restore();
+        }
+      }
     } else {
-      ctx.fillStyle = a.kind === 'color' ? (a.color || '#94a3b8') : '#d6d6e4';
+      const bg = a.kind === 'color' || a.kind === 'text' ? (a.color || '#94a3b8') : '#d6d6e4';
+      ctx.fillStyle = bg;
       ctx.fillRect(sx0, sy0, dw, dh);
       if (a.kind === 'text' || a.kind === 'emoji') {
         const txt = a.kind === 'emoji' ? a.emoji : a.text_content;
@@ -150,11 +184,12 @@ function draw() {
           ctx.font = `${fontPx}px Inter, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillStyle = 'rgba(20,20,46,0.55)';
+          const dark = isDarkColor(bg);
+          ctx.fillStyle = dark ? 'rgba(0,0,0,0.35)' : 'rgba(20,20,46,0.55)';
           const cx = sx0 + dw / 2;
           const cy = sy0 + dh / 2;
           ctx.fillText(txt, cx + 1, cy + 1);
-          ctx.fillStyle = a.kind === 'emoji' ? '#1a1a2e' : '#ffffff';
+          ctx.fillStyle = dark ? '#ffffff' : '#1a1a2e';
           const text = a.kind === 'emoji' ? txt : ellipsize(ctx, txt, dw - 10);
           ctx.fillText(text, cx, cy);
         }
@@ -168,10 +203,18 @@ function draw() {
       ctx.fillStyle = '#f59e0b';
       ctx.fillText('★', sx0 + 3, sy0 + 2);
     }
+    // pulsating gold border on marketplace listings — flippers want attention
+    const listing = S.listed.get(a.id);
+    if (listing && dw > 4 && dh > 4) {
+      const pulse = 0.5 + 0.35 * Math.sin(now / 260);
+      ctx.strokeStyle = `rgba(250, 204, 21, ${pulse})`;
+      ctx.lineWidth = Math.max(1.5, Math.min(3, scale * 0.06));
+      ctx.strokeRect(sx0 + 1, sy0 + 1, dw - 2, dh - 2);
+    }
   }
 
   // hover outline in explore mode
-  if (S.mode === 'explore' && S.hoverArea) {
+  if (S.mode === 'explore' && S.hoverArea && inTimeSlice(S.hoverArea)) {
     const a = S.hoverArea;
     const sx0 = Math.round(a.x * scale + ox);
     const sy0 = Math.round(a.y * scale + oy);
@@ -213,7 +256,6 @@ function draw() {
     ctx.fillText(label, sx0 + 11, ly + 12.5);
   }
 
-  // pinch/zoom hint state cleared
   S.hoverArea = null;
 }
 
@@ -253,7 +295,7 @@ function drawImageCover(ctx, img, dx, dy, dw, dh) {
 }
 
 function isFounder(a) {
-  return S.info && a.id <= S.info.founderLimit;
+  return S.info && a.id <= S.info.founderLimit && !a.is_house;
 }
 
 function areaAt(wx, wy) {
@@ -262,6 +304,44 @@ function areaAt(wx, wy) {
     if (wx >= a.x && wx < a.x + a.w && wy >= a.y && wy < a.y + a.h) return a;
   }
   return null;
+}
+
+/* ================= GIF animation ================= */
+
+function parseGifMeta(a) {
+  try { return a.gif_meta ? JSON.parse(a.gif_meta) : null; } catch { return null; }
+}
+
+async function loadGifArea(a) {
+  const meta = parseGifMeta(a);
+  if (!meta || !meta.dir) return;
+  if (S.gifs.has(a.id)) return;
+  try {
+    const manifest = await fetchJSON(`/uploads/${meta.dir}/manifest.json`);
+    const frames = [];
+    for (const f of manifest.frameMap) {
+      frames.push(await loadImage(`/uploads/${meta.dir}/f${f}.png`));
+    }
+    S.gifs.set(a.id, { frames, delays: manifest.delays, frameMap: manifest.frameMap, idx: 0, t: 0 });
+  } catch { /* gif frames unavailable — static image shows instead */ }
+}
+
+function gifLoop(ts) {
+  requestAnimationFrame(gifLoop);
+  if (!S.gifs.size) return;
+  const dt = ts - S.lastGifTick;
+  if (dt < 40) return;
+  S.lastGifTick = ts;
+  let dirty = false;
+  for (const [id, g] of S.gifs) {
+    g.t += dt;
+    while (g.delays[g.idx] && g.t >= g.delays[g.idx]) {
+      g.t -= g.delays[g.idx];
+      g.idx = (g.idx + 1) % g.frames.length;
+      dirty = true;
+    }
+  }
+  if (dirty) draw();
 }
 
 /* ================= events ================= */
@@ -343,11 +423,9 @@ function attachCanvasEvents() {
     S.hoverArea = a;
     const coordTxt = `${Math.floor(w.x)}, ${Math.floor(w.y)}`;
     if (S.mode === 'buy') {
-      showTooltip(coordTxt, null, sx, sy);
-    } else if (a) {
-      showTooltip(coordTxt, a, sx, sy);
+      showTooltip(coordTxt, a, sx, sy, true);
     } else {
-      showTooltip(coordTxt, null, sx, sy);
+      showTooltip(coordTxt, a, sx, sy);
     }
     draw();
   });
@@ -363,7 +441,7 @@ function attachCanvasEvents() {
         const rect = wrap.getBoundingClientRect();
         const w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
         const a = areaAt(w.x, w.y);
-        if (a) openAreaPopup(a);
+        if (a && (!S.timeSlice || new Date(a.created_at) <= S.timeSlice)) openAreaPopup(a);
       }
       return;
     }
@@ -434,9 +512,19 @@ function zoomAt(mx, my, factor) {
   draw();
 }
 
-function showTooltip(coords, area, sx, sy) {
+function showTooltip(coords, area, sx, sy, buying = false) {
   const t = S.tooltip;
-  t.innerHTML = `<span class="tt-coords">${coords}</span>` + (area ? `<span class="tt-title">${esc(areaContentText(area))}</span><span class="tt-owner">${esc(area.owner_name)}${isFounder(area) ? ' ★' : ''}</span>` : '');
+  let inner = `<span class="tt-coords">${coords}</span>`;
+  if (area) {
+    const listing = S.listed.get(area.id);
+    inner += `<span class="tt-title">${esc(areaContentText(area))}${area.kind === 'gif' ? ' 🎞️' : ''}</span>`;
+    inner += `<span class="tt-owner">${esc(area.owner_name)}${isFounder(area) ? ' ★' : ''}${area.social ? ' <span class="tt-verified" title="Verified profile">✓</span>' : ''}${area.group_tag ? ` <span class="tt-clan">[${esc(area.group_tag)}]</span>` : ''}</span>`;
+    if (listing) inner += `<span class="tt-listing">🟡 Listed for ${fmtINR(listing.price)} by ${esc(listing.seller)} — buy it now</span>`;
+    if (buying) inner += `<span class="tt-owned">Already owned — pick an empty rectangle</span>`;
+  } else if (buying) {
+    inner += `<span class="tt-empty">Empty — click and drag to claim</span>`;
+  }
+  t.innerHTML = inner;
   t.style.display = 'block';
   const pad = 14;
   let x = sx + pad;
@@ -453,17 +541,20 @@ function showTooltip(coords, area, sx, sy) {
 
 async function refreshAll() {
   try {
-    const [areas, stats] = await Promise.all([fetchJSON('/api/areas'), fetchJSON('/api/stats')]);
+    const [areas, stats, market] = await Promise.all([fetchJSON('/api/areas'), fetchJSON('/api/stats'), fetchJSON('/api/marketplace')]);
     S.areas = areas;
     S.stats = stats;
     renderStats(stats);
+    S.listed = new Map(market.map((m) => [m.area_id, { price: m.price, seller: m.seller_name }]));
+    for (const a of areas) if (a.kind === 'gif') loadGifArea(a);
     const key = areas.map((a) => `${a.id}:${a.content_removed}:${a.kind}:${a.color}:${a.emoji}:${a.text_content}:${a.image_path}`).join('|');
     if (key !== S.lastAreasKey) {
       S.lastAreasKey = key;
       draw();
     }
     refreshFeed();
-    refreshWall();
+    refreshLeaders();
+    refreshTickerItems();
   } catch { /* offline — keep last state */ }
 }
 
@@ -479,10 +570,13 @@ function renderStats(st) {
   const pct = Math.min(100, st.percentSold);
   fill.style.width = pct + '%';
   fill.parentElement.setAttribute('aria-valuenow', pct.toFixed(2));
-  if (pct >= 90) note.textContent = `🔥 ${st.pixelsRemaining.toLocaleString('en-IN')} pixels left — the last-pixel watch is ON`;
+  if (pct >= 99) note.textContent = `🔥 FINAL 1% — reserved for the live auction. Watch this space.`;
+  else if (pct >= 90) note.textContent = `🔥 ${st.pixelsRemaining.toLocaleString('en-IN')} pixels left — the last-pixel watch is ON`;
   else if (pct >= 50) note.textContent = `More than half of Indian internet history is claimed (${pct.toFixed(2)}%)`;
   else note.textContent = `${pct.toFixed(2)}% of Indian internet history claimed`;
 }
+
+let feedItems = [];
 
 async function refreshFeed() {
   try {
@@ -493,21 +587,26 @@ async function refreshFeed() {
       list.innerHTML = '<p style="font-size:13px;color:var(--text-soft)">Nothing yet. The canvas is waiting for its first owner.</p>';
       return;
     }
-    list.innerHTML = feed.map((e) => {
-      const when = timeAgo(e.created_at);
-      const size = `${e.w}×${e.h}`;
-      let line;
-      if (e.type === 'purchase') line = `🚀 <b>${esc(e.actor_name)}</b> claimed ${size} px for <span class="amt">${fmtINR(e.amount)}</span>`;
-      else if (e.type === 'edit') line = `✏️ <b>${esc(e.actor_name)}</b> updated their ${size} px area`;
-      else if (e.type === 'resale') line = `🔄 <b>${esc(e.actor_name)}</b> bought ${size} px from the marketplace for <span class="amt">${fmtINR(e.amount)}</span>`;
-      else if (e.type === 'listed') line = `🏷️ <b>${esc(e.seller_name)}</b> listed ${size} px for <span class="amt">${fmtINR(e.amount)}</span>`;
-      else line = `📣 something happened`;
-      return `<div class="feed-item">${line}<div class="when">${when}</div></div>`;
-    }).join('');
+    feedItems = feed;
+    list.innerHTML = feed.map(feedLine).join('');
   } catch { /* keep */ }
 }
 
-async function refreshWall() {
+function feedLine(e) {
+  const when = timeAgo(e.created_at);
+  const size = `${e.w}×${e.h}`;
+  let line;
+  if (e.type === 'purchase') line = `🚀 <b>${esc(e.actor_name)}</b> claimed ${size} px for <span class="amt">${fmtINR(e.amount)}</span>`;
+  else if (e.type === 'edit') line = `✏️ <b>${esc(e.actor_name)}</b> updated their ${size} px area`;
+  else if (e.type === 'resale') line = `🔄 <b>${esc(e.actor_name)}</b> bought ${size} px from the marketplace for <span class="amt">${fmtINR(e.amount)}</span>`;
+  else if (e.type === 'listed') line = `🏷️ <b>${esc(e.seller_name)}</b> listed ${size} px for <span class="amt">${fmtINR(e.amount)}</span>`;
+  else line = `📣 something happened`;
+  return `<div class="feed-item">${line}<div class="when">${when}</div></div>`;
+}
+
+/* ================= Top Landowners (land-grab) ================= */
+
+async function refreshLeaders() {
   try {
     const wall = await fetchJSON('/api/leaderboard?limit=5');
     const list = document.getElementById('wall-list');
@@ -516,14 +615,23 @@ async function refreshWall() {
       list.innerHTML = '<p style="font-size:13px;color:var(--text-soft)">No owners yet. The first spender takes the throne.</p>';
       return;
     }
-    list.innerHTML = wall.map((w, i) => `
-      <div class="wall-item">
-        <span class="wall-rank">${i + 1}</span>
-        <div>
-          <div class="wall-name"><a href="/user/${encodeURIComponent(w.owner_name)}">${esc(w.owner_name)}</a>${w.founder ? ' <span class="founder-badge">FOUNDER</span>' : ''}</div>
+    const top = Math.max(1, wall[0].pixels || 1);
+    list.innerHTML = wall.map((w, i) => {
+      const pct = clamp(((w.pixels || 0) / top) * 100, 2, 100);
+      const dethrone = i === 0 ? '' : `<div class="dethrone">Need ${(top - (w.pixels || 0)).toLocaleString('en-IN')} more px to dethrone <b>${esc(w.owner_name)}</b> from #1</div>`;
+      const medal = ['🥇', '🥈', '🥉', '4', '5'][i];
+      return `
+        <div class="wall-item">
+          <div class="wall-row">
+            <span class="wall-rank">${medal}</span>
+            <div class="wall-name"><a href="/user/${encodeURIComponent(w.owner_name)}">${esc(w.owner_name)}</a>${w.founder ? ' <span class="founder-badge">FOUNDER</span>' : ''}</div>
+            <div class="wall-px">${(w.pixels || 0).toLocaleString('en-IN')} px</div>
+          </div>
+          <div class="wall-bar"><div class="wall-bar-fill" style="width:${pct}%"></div></div>
           <div class="wall-sub">${fmtINR(w.spend)} · ${w.areas} area${w.areas === 1 ? '' : 's'}</div>
-        </div>
-      </div>`).join('');
+          ${dethrone}
+        </div>`;
+    }).join('');
   } catch { /* keep */ }
 }
 
@@ -533,6 +641,52 @@ function timeAgo(iso) {
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
+}
+
+/* ================= ticker ================= */
+
+function refreshTickerItems() {
+  const inner = document.getElementById('ticker-inner');
+  if (!inner || !feedItems.length) return;
+  const items = feedItems.map((e) => {
+    const amt = fmtINR(e.amount);
+    if (e.type === 'purchase') return `🚀 ${esc(e.actor_name)} claimed ${e.w}×${e.h} px for ${amt}`;
+    if (e.type === 'edit') return `✏️ ${esc(e.actor_name)} updated their area (${amt})`;
+    if (e.type === 'resale') return `🔄 ${esc(e.actor_name)} bought pixels from the marketplace for ${amt}`;
+    if (e.type === 'listed') return `🏷️ ${esc(e.seller_name)} listed ${e.w}×${e.h} px for ${amt}`;
+    return `📣 ${esc(e.actor_name || 'someone')} did something`;
+  });
+  const html = items.map((t) => `<span>${t}</span>`).join('');
+  inner.innerHTML = html + html;
+}
+
+/* ================= time machine ================= */
+
+function setupTimeMachine() {
+  const slider = document.getElementById('time-slider');
+  const label = document.getElementById('time-label');
+  const nowBtn = document.getElementById('time-now');
+  if (!slider) return;
+  const first = S.areas.reduce((m, a) => Math.min(m, new Date(a.created_at).getTime()), Date.now());
+  S.timeMaxDays = Math.max(1, Math.ceil((Date.now() - first) / 86400000));
+  slider.max = S.timeMaxDays;
+  slider.value = S.timeMaxDays;
+
+  const apply = () => {
+    const v = Number(slider.value);
+    if (v >= S.timeMaxDays) {
+      S.timeSlice = null;
+      label.textContent = 'Now';
+      slider.classList.remove('active');
+    } else {
+      S.timeSlice = new Date(Date.now() - (S.timeMaxDays - v) * 86400000);
+      label.textContent = `Day ${v}`;
+      slider.classList.add('active');
+    }
+    draw();
+  };
+  slider.addEventListener('input', apply);
+  nowBtn.addEventListener('click', () => { slider.value = S.timeMaxDays; apply(); });
 }
 
 /* ================= buy mode toggle ================= */
@@ -545,7 +699,7 @@ function setMode(mode) {
   if (mode === 'buy') {
     btn.textContent = '✖ Exit Buy Mode';
     btn.setAttribute('aria-pressed', 'true');
-    hint.innerHTML = 'Drag to select an empty rectangle — <strong>₹10 per pixel</strong>. Min 10×10.';
+    hint.innerHTML = 'Drag to select an empty rectangle — <strong>₹10 per pixel</strong> (₹30 for animated). Min 10×10.';
     S.wrap.classList.add('selecting');
   } else {
     btn.textContent = '🖱️ Select & Buy Pixels';
@@ -565,9 +719,9 @@ function closeModal(el) {
 /* ================= buy modal ================= */
 
 function openBuyModal(rect) {
-  const price = rect.w * rect.h * S.info.pixelPrice;
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
+  const pxCount = rect.w * rect.h;
   backdrop.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true" aria-label="Buy pixels">
       <div class="modal-head">
@@ -579,8 +733,8 @@ function openBuyModal(rect) {
       </div>
       <div class="modal-body">
         <div class="price-banner">
-          <span class="px-info"><b>${rect.w * rect.h}</b> pixels × ₹${S.info.pixelPrice} =</span>
-          <span class="px-price">${fmtINR(price)}</span>
+          <span class="px-info"><b>${pxCount}</b> pixels</span>
+          <span class="px-price" id="buy-price">${fmtINR(pxCount * S.info.pixelPrice)}</span>
         </div>
         <div id="buy-form">
           <div class="form-error" id="buy-error"></div>
@@ -601,6 +755,7 @@ function openBuyModal(rect) {
               <button class="tab" data-tab="emoji">Emoji</button>
               <button class="tab" data-tab="text">Text</button>
               <button class="tab" data-tab="image">Image</button>
+              <button class="tab tab-gif" data-tab="gif">Animated GIF</button>
             </div>
             <div class="tab-pane active" data-pane="color">
               <input type="color" id="buy-color" value="#3b82f6" style="width:60px;height:40px;border:1.5px solid var(--line);border-radius:8px;background:#fff;cursor:pointer">
@@ -614,7 +769,7 @@ function openBuyModal(rect) {
               <input type="text" id="buy-text" maxlength="80" placeholder="Your message, up to 80 characters" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:8px;font-size:15px">
             </div>
             <div class="tab-pane" data-pane="image">
-              <input type="file" id="buy-file" accept="image/png,image/jpeg,image/gif,image/webp" style="font-size:13.5px">
+              <input type="file" id="buy-file" accept="image/png,image/jpeg,image/webp" style="font-size:13.5px">
               <div class="crop-tool" id="crop-tool" style="display:none">
                 <div class="crop-stage" id="crop-stage"><canvas id="crop-canvas"></canvas></div>
                 <div class="crop-controls">
@@ -622,8 +777,25 @@ function openBuyModal(rect) {
                   <input type="range" id="crop-zoom" min="50" max="400" value="100">
                   <span id="crop-hint">drag to position</span>
                 </div>
+                <div class="pixel-preview-wrap">
+                  <span class="pixel-preview-label">Exact look on the canvas (pixelated)</span>
+                  <canvas id="pixel-preview"></canvas>
+                </div>
               </div>
             </div>
+            <div class="tab-pane" data-pane="gif">
+              <input type="file" id="buy-gif" accept="image/gif" style="font-size:13.5px">
+              <span class="hint">A neon "SALE" sign, a dancing meme — animated zones cost <strong>₹${S.info.animatedPixelPrice}/pixel</strong>. Max 60 frames, 400×400 px.</span>
+              <div class="gif-preview-wrap" id="gif-preview-wrap" style="display:none"><img id="gif-preview" alt="GIF preview"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="buy-social">X / LinkedIn (optional) <span class="hint">— gets you a ✓ verified mark on your area</span></label>
+            <input type="text" id="buy-social" maxlength="200" placeholder="@yourhandle or profile URL">
+          </div>
+          <div class="field">
+            <label for="buy-tag">Group / Clan tag (optional) <span class="hint">— e.g. [RCB Fans], [BITS Pilani]</span></label>
+            <input type="text" id="buy-tag" maxlength="30" placeholder="[Your Clan]">
           </div>
           <div class="field">
             <label for="buy-link">Link (optional) <span class="hint">— what people visit when they click your area</span></label>
@@ -633,17 +805,17 @@ function openBuyModal(rect) {
         <div id="buy-upi" style="display:none">
           <div class="upi-sheet">
             <div class="upi-logo">UPI</div>
-            <div class="upi-amount">${fmtINR(price)}</div>
+            <div class="upi-amount" id="buy-upi-amount">${fmtINR(pxCount * S.info.pixelPrice)}</div>
             <div class="upi-to">paying to <b>demo@crorerupee</b></div>
             <div class="upi-note">🧪 Demo payment — no real money moves in this POC. Tap pay and enjoy the confetti.</div>
-            <button class="btn btn-green" id="buy-pay" style="width:100%">Pay ${fmtINR(price)} · Demo</button>
+            <button class="btn btn-green" id="buy-pay" style="width:100%">Pay ${fmtINR(pxCount * S.info.pixelPrice)} · Demo</button>
             <p style="font-size:12px;color:var(--text-soft);margin-top:10px">UPI apps will work at launch. Cards are coming too.</p>
           </div>
         </div>
         <div id="buy-success" style="display:none">
           <div class="success-view">
             <div class="success-check">✓</div>
-            <h3>You own ${rect.w * rect.h} pixels of internet history!</h3>
+            <h3>You own ${pxCount} pixels of internet history!</h3>
             <p id="buy-success-msg"></p>
             <div class="share-row" id="buy-share-row"></div>
           </div>
@@ -656,6 +828,18 @@ function openBuyModal(rect) {
     </div>`;
 
   document.body.appendChild(backdrop);
+
+  const priceEl = backdrop.querySelector('#buy-price');
+  const payBtn = backdrop.querySelector('#buy-pay');
+  const upiAmount = backdrop.querySelector('#buy-upi-amount');
+  const updatePrice = () => {
+    const kind = getKind();
+    const per = kind === 'gif' ? S.info.animatedPixelPrice : S.info.pixelPrice;
+    const total = pxCount * per;
+    priceEl.textContent = fmtINR(total);
+    payBtn.textContent = `Pay ${fmtINR(total)} · Demo`;
+    upiAmount.textContent = fmtINR(total);
+  };
 
   // swatches + emojis
   const swatchColors = ['#ef4444', '#f97316', '#ff9933', '#facc15', '#22c55e', '#138808', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#1a1a2e', '#94a3b8', '#ffffff'];
@@ -695,11 +879,23 @@ function openBuyModal(rect) {
       backdrop.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
       tab.classList.add('active');
       backdrop.querySelector(`[data-pane="${tab.dataset.tab}"]`).classList.add('active');
+      updatePrice();
     });
   });
 
   // crop tool
   const crop = makeCropTool(backdrop, rect);
+
+  // gif preview
+  const gifInput = backdrop.querySelector('#buy-gif');
+  gifInput.addEventListener('change', () => {
+    const f = gifInput.files[0];
+    if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { toast('GIF must be under 5 MB.'); return; }
+    if (f.type !== 'image/gif') { toast('That file is not a GIF.'); return; }
+    backdrop.querySelector('#gif-preview-wrap').style.display = 'block';
+    backdrop.querySelector('#gif-preview').src = URL.createObjectURL(f);
+  });
 
   // close
   backdrop.querySelector('.modal-close').addEventListener('click', () => backdrop.remove());
@@ -724,12 +920,12 @@ function openBuyModal(rect) {
     if (kind === 'emoji' && !backdrop.querySelector('#buy-emoji').value.trim()) return showErr('Pick an emoji.');
     if (kind === 'text' && !backdrop.querySelector('#buy-text').value.trim()) return showErr('Write something for your pixels.');
     if (kind === 'image' && !crop.blob) return showErr('Choose an image first.');
+    if (kind === 'gif' && !gifInput.files[0]) return showErr('Pick a .gif file first.');
     // show UPI
     backdrop.querySelector('#buy-form').style.display = 'none';
     backdrop.querySelector('#buy-upi').style.display = 'block';
     backdrop.querySelector('#buy-next').style.display = 'none';
-    backdrop.querySelector('#buy-cancel').textContent = 'Back';
-    backdrop.querySelector('#buy-cancel').onclick = () => backdrop.remove();
+    backdrop.querySelector('#buy-cancel').textContent = 'Close';
     Sound.ensure();
   });
 
@@ -752,14 +948,19 @@ function openBuyModal(rect) {
       if (kind === 'emoji') fd.append('emoji', backdrop.querySelector('#buy-emoji').value.trim());
       if (kind === 'text') fd.append('textContent', backdrop.querySelector('#buy-text').value.trim());
       if (kind === 'image') fd.append('image', crop.blob, 'pixels.png');
+      if (kind === 'gif') fd.append('image', gifInput.files[0]);
+      const social = backdrop.querySelector('#buy-social').value.trim();
+      if (social) fd.append('social', social);
+      const tag = backdrop.querySelector('#buy-tag').value.trim();
+      if (tag) fd.append('groupTag', tag);
       const link = backdrop.querySelector('#buy-link').value.trim();
       if (link) fd.append('link', link);
       const res = await fetchJSON('/api/purchase', { method: 'POST', body: fd });
-      showSuccess(backdrop, res);
-      gtag('event', 'purchase', { currency: 'INR', value: res.price, item: `area_${res.area.id}` });
+      showSuccess(backdrop, res, kind);
+      if (window.gtag) gtag('event', 'purchase', { currency: 'INR', value: res.price, item: `area_${res.area.id}`, kind });
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = `Pay ${fmtINR(price)} · Demo`;
+      btn.textContent = `Pay ${fmtINR(pxCount * (getKind() === 'gif' ? S.info.animatedPixelPrice : S.info.pixelPrice))} · Demo`;
       backdrop.querySelector('#buy-upi').style.display = 'none';
       backdrop.querySelector('#buy-form').style.display = 'block';
       backdrop.querySelector('#buy-next').style.display = '';
@@ -767,25 +968,28 @@ function openBuyModal(rect) {
     }
   });
 
-  function showSuccess(backdrop, res) {
+  function showSuccess(backdrop, res, kind) {
     const areaUrl = `${location.origin}/area/${res.area.id}`;
+    const ogUrl = `${location.origin}/og/area/${res.area.id}.png`;
     backdrop.querySelector('#buy-upi').style.display = 'none';
     backdrop.querySelector('#buy-foot').style.display = 'none';
     const msg = backdrop.querySelector('#buy-success-msg');
     msg.innerHTML = `Area #${res.area.id} at (${rect.x}, ${rect.y}) — ${fmtINR(res.price)}. It's live on the canvas right now.` +
+      (kind === 'gif' ? `<br><br>🎞️ <b>Animated area — it's already dancing on the canvas.</b>` : '') +
       (res.founder ? `<br><br>🎖️ <b>You are one of the first ${S.info.founderLimit} buyers — the FOUNDER badge is yours forever.</b>` : '');
     const shareRow = backdrop.querySelector('#buy-share-row');
+    const shareText = `I just bought ${rect.w * rect.h} pixels of Indian internet history on the Crore Rupee Homepage! 🚀 Own a piece of it: ${areaUrl}`;
     const wa = document.createElement('a');
     wa.className = 'share-btn share-wa';
     wa.target = '_blank';
     wa.rel = 'noopener';
-    wa.href = `https://wa.me/?text=${encodeURIComponent(`I just bought ${rect.w * rect.h} pixels on the Crore Rupee Homepage! 🚀 Own a piece of Indian internet history: ${areaUrl}`)}`;
+    wa.href = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
     wa.textContent = 'WhatsApp';
     const x = document.createElement('a');
     x.className = 'share-btn share-x';
     x.target = '_blank';
     x.rel = 'noopener';
-    x.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(`I just bought ${rect.w * rect.h} pixels of Indian internet history on the Crore Rupee Homepage! ₹10/pixel. ${areaUrl}`)}`;
+    x.href = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`;
     x.textContent = 'Post on X';
     const cp = document.createElement('button');
     cp.className = 'share-btn share-copy';
@@ -804,7 +1008,7 @@ function openBuyModal(rect) {
   }
 }
 
-/* ================= crop tool ================= */
+/* ================= crop tool (with pixelated preview) ================= */
 
 function makeCropTool(backdrop, rect) {
   const tool = {
@@ -821,6 +1025,7 @@ function makeCropTool(backdrop, rect) {
   const wrap = backdrop.querySelector('#crop-tool');
   const zoomInput = backdrop.querySelector('#crop-zoom');
   const hint = backdrop.querySelector('#crop-hint');
+  const preview = backdrop.querySelector('#pixel-preview');
   const aspect = rect.w / rect.h;
   const MAX_OUT = 400;
 
@@ -904,6 +1109,12 @@ function makeCropTool(backdrop, rect) {
     const dy = (outH - dh) / 2 + tool.offY * z;
     octx.drawImage(tool.img, dx, dy, dw, dh);
     out.toBlob((b) => { tool.blob = b; }, 'image/png');
+    // pixelated preview — exactly how the grid will show it (nearest-neighbour blocks)
+    preview.width = outW;
+    preview.height = outH;
+    const pctx = preview.getContext('2d');
+    pctx.imageSmoothingEnabled = false;
+    pctx.drawImage(out, 0, 0);
   }
 
   return tool;
@@ -915,28 +1126,33 @@ function openAreaPopup(a) {
   const backdrop = document.createElement('div');
   backdrop.className = 'popup-backdrop';
   const founder = isFounder(a) ? '<span class="founder-badge">FOUNDER</span>' : '';
+  const verified = a.social ? `<span class="verify-badge">✓ Verified</span>` : '';
+  const clan = a.group_tag ? `<span class="clan-tag">${esc(a.group_tag)}</span>` : '';
+  const listing = S.listed.get(a.id);
   const preview = a.content_removed
     ? 'Content removed by moderators'
-    : a.kind === 'image'
+    : a.kind === 'image' || a.kind === 'gif'
       ? `<img src="${esc(a.image_url)}" alt="Area content">`
       : `<span style="font-size:${a.kind === 'emoji' ? '34px' : '17px'}">${esc(areaContentText(a))}</span>`;
-  const listing = null; // popup stays simple
   backdrop.innerHTML = `
     <div class="popup" role="dialog" aria-modal="true">
       <div class="popup-head">
         <div>
           <h3>Area #${a.id}${founder}</h3>
-          <div class="coords">(${a.x}, ${a.y}) · ${a.w} × ${a.h} px</div>
+          <div class="coords">(${a.x}, ${a.y}) · ${a.w} × ${a.h} px${a.kind === 'gif' ? ' · 🎞️ animated' : ''}</div>
         </div>
         <button class="popup-close" aria-label="Close">×</button>
       </div>
       <div class="popup-body">
         <div class="content-preview">${preview}</div>
         <div class="meta-row">
-          <span>Owner: <b><a href="/user/${encodeURIComponent(a.owner_name)}">${esc(a.owner_name)}</a></b></span>
+          <span>Owner: <b><a href="/user/${encodeURIComponent(a.owner_name)}">${esc(a.owner_name)}</a></b> ${verified}</span>
           <span>${(a.w * a.h).toLocaleString('en-IN')} pixels</span>
           <span>Bought: <b>${fmtINR(a.purchase_price)}</b></span>
         </div>
+        ${clan ? `<div class="meta-row"><span>Clan: ${clan}</span></div>` : ''}
+        ${a.social ? `<div class="meta-row"><span>${a.social.startsWith('http') ? `<a href="${esc(a.social)}" target="_blank" rel="noopener noreferrer">${esc(a.social)}</a>` : `<a href="https://x.com/${encodeURIComponent(a.social.replace(/^@/, ''))}" target="_blank" rel="noopener noreferrer">${esc(a.social)}</a>`}</span></div>` : ''}
+        ${listing ? `<div class="on-sale-box">🟡 <b>ON SALE</b> — ${fmtINR(listing.price)} by ${esc(listing.seller)} <a class="btn btn-sm btn-gold" href="/marketplace.html">Buy it now →</a></div>` : ''}
         <div class="popup-actions">
           ${a.link && !a.content_removed ? `<a class="btn btn-sm" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">Visit their link ↗</a>` : ''}
           <a class="btn btn-sm" href="/area/${a.id}">Permanent page ↗</a>
@@ -974,6 +1190,21 @@ function openAreaPopup(a) {
   });
 }
 
+/* ================= live drawer ================= */
+
+function setupDrawer() {
+  const openBtn = document.getElementById('btn-live');
+  const drawer = document.getElementById('live-drawer');
+  const closeBtn = document.getElementById('drawer-close');
+  if (!openBtn || !drawer) return;
+  openBtn.addEventListener('click', () => {
+    drawer.classList.add('open');
+    refreshFeed();
+  });
+  closeBtn.addEventListener('click', () => drawer.classList.remove('open'));
+  drawer.addEventListener('click', (e) => { if (e.target === drawer) drawer.classList.remove('open'); });
+}
+
 /* ================= boot ================= */
 
 async function boot() {
@@ -981,6 +1212,9 @@ async function boot() {
   setupCanvas();
   setMode('explore');
   await refreshAll();
+  setupTimeMachine();
+  setupDrawer();
+  requestAnimationFrame(gifLoop);
   setInterval(refreshAll, 15000);
 
   document.getElementById('btn-buy').addEventListener('click', () => setMode(S.mode === 'buy' ? 'explore' : 'buy'));
@@ -989,6 +1223,9 @@ async function boot() {
     e.preventDefault();
     document.getElementById('canvas').scrollIntoView({ behavior: 'smooth' });
     setMode('buy');
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setMode('explore');
   });
 }
 

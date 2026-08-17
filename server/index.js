@@ -1,17 +1,18 @@
 import express from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
-import { mkdirSync, existsSync, unlinkSync } from 'node:fs';
+import { mkdirSync, existsSync, unlinkSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import {
-  CANVAS_W, CANVAS_H, TOTAL_PIXELS, PIXEL_PRICE, MIN_SELECT, EDIT_FEE_PER_PIXEL,
-  FOUNDER_BADGE_LIMIT, GENESIS_BLOCK,
-  validateRect, editPrice, resaleSplit, fmtINR, checkTextPolicy,
+  CANVAS_W, CANVAS_H, TOTAL_PIXELS, PIXEL_PRICE, ANIMATED_PIXEL_PRICE, MIN_SELECT, EDIT_FEE_PER_PIXEL,
+  FOUNDER_BADGE_LIMIT, GENESIS_BLOCK, AUCTION_GUARD_FRACTION,
+  validateRect, validateKind, pixelPrice, editPrice, resaleSplit, fmtINR, checkTextPolicy,
 } from './rules.js';
 import * as store from './db.js';
-import { renderCanvasPng } from './png.js';
+import { renderCanvasPng, renderBragPlate } from './png.js';
+import { writeGifArea } from './gif.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const uploadsDir = join(__dirname, 'uploads');
@@ -63,7 +64,29 @@ function parseContentBody(body) {
   if (kind === 'emoji') content.emoji = String(body.emoji || '').trim();
   if (kind === 'text') content.textContent = String(body.textContent || '').trim();
   if (body.link) content.link = String(body.link).trim();
+  if (body.social) content.social = String(body.social).trim();
+  if (body.groupTag) content.groupTag = String(body.groupTag).trim();
   return content;
+}
+
+function validateSocial(value) {
+  if (!value) return { ok: true, social: null };
+  const v = String(value).trim();
+  if (/^@?[A-Za-z0-9_]{1,30}$/.test(v)) {
+    return { ok: true, social: v.startsWith('@') ? v : '@' + v };
+  }
+  const m = /^https?:\/\/((www\.)?(x\.com|twitter\.com|linkedin\.com)\/[A-Za-z0-9_\/%.-]+)/i.exec(v);
+  if (m) return { ok: true, social: m[0] };
+  return { ok: false, error: 'Social profile must be an X/LinkedIn handle like @handle or a profile URL.' };
+}
+
+function validateGroupTag(value) {
+  if (!value) return { ok: true, groupTag: null };
+  const v = String(value).trim();
+  if (v.length > 30) return { ok: false, error: 'Group/clan tag must be 30 characters or fewer.' };
+  const err = checkTextPolicy(v);
+  if (err) return { ok: false, error: err };
+  return { ok: true, groupTag: v };
 }
 
 function checkPolicyFields(body, req) {
@@ -116,7 +139,7 @@ function esc(s) {
 // ---------- API ----------
 
 app.get('/api/canvas-info', (_req, res) => {
-  res.json({ width: CANVAS_W, height: CANVAS_H, totalPixels: TOTAL_PIXELS, pixelPrice: PIXEL_PRICE, minSelect: MIN_SELECT, editFeePerPixel: EDIT_FEE_PER_PIXEL, founderLimit: FOUNDER_BADGE_LIMIT, genesis: GENESIS_BLOCK });
+  res.json({ width: CANVAS_W, height: CANVAS_H, totalPixels: TOTAL_PIXELS, pixelPrice: PIXEL_PRICE, animatedPixelPrice: ANIMATED_PIXEL_PRICE, minSelect: MIN_SELECT, editFeePerPixel: EDIT_FEE_PER_PIXEL, founderLimit: FOUNDER_BADGE_LIMIT, genesis: GENESIS_BLOCK, auctionGuardFraction: AUCTION_GUARD_FRACTION });
 });
 
 app.get('/api/areas', (_req, res) => {
@@ -191,8 +214,16 @@ app.post('/api/purchase', limiter, upload.single('image'), (req, res) => {
       return res.status(409).json({ error: 'That space is already owned. Pick an empty rectangle.' });
     }
     const kind = body.kind || (req.file ? 'image' : 'color');
+    if (!validateKind(kind)) {
+      if (req.file) unlinkSync(req.file.path);
+      return res.status(400).json({ error: 'Unknown content kind.' });
+    }
     if (kind === 'image' && !req.file) {
       return res.status(400).json({ error: 'Please upload an image.' });
+    }
+    if (kind === 'gif' && (!req.file || !/\.gif$/i.test(req.file.originalname))) {
+      if (req.file) unlinkSync(req.file.path);
+      return res.status(400).json({ error: 'Animated areas need an actual .gif file.' });
     }
     if (kind === 'emoji' && !body.emoji) {
       if (req.file) unlinkSync(req.file.path);
@@ -202,6 +233,33 @@ app.post('/api/purchase', limiter, upload.single('image'), (req, res) => {
       if (req.file) unlinkSync(req.file.path);
       return res.status(400).json({ error: 'Text content must be 1-80 characters.' });
     }
+    const socialCheck = validateSocial(body.social);
+    if (!socialCheck.ok) {
+      if (req.file) unlinkSync(req.file.path);
+      return res.status(400).json({ error: socialCheck.error });
+    }
+    const groupCheck = validateGroupTag(body.groupTag);
+    if (!groupCheck.ok) {
+      if (req.file) unlinkSync(req.file.path);
+      return res.status(400).json({ error: groupCheck.error });
+    }
+    // 99% auction guard — the final 1% is reserved for the live finale
+    const stats = store.getStats();
+    if (stats.pixelsSold + v.pixels > TOTAL_PIXELS * AUCTION_GUARD_FRACTION) {
+      if (req.file) unlinkSync(req.file.path);
+      return res.status(409).json({ error: `The canvas is ${stats.percentSold}% sold and only ${(TOTAL_PIXELS * (1 - AUCTION_GUARD_FRACTION)).toLocaleString('en-IN')} pixels remain — the final 1% is reserved for the live auction. Follow along and grab a seat.` });
+    }
+    // process animated GIFs into frame PNGs before saving
+    let gifMeta = null;
+    if (kind === 'gif' && req.file) {
+      const gifDir = `gif-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+      const proc = writeGifArea(join(uploadsDir, gifDir), readFileSync(req.file.path));
+      if (proc.error) {
+        unlinkSync(req.file.path);
+        return res.status(400).json({ error: proc.error });
+      }
+      gifMeta = JSON.stringify({ dir: gifDir, w: proc.w, h: proc.h, frames: proc.frameCount, stored: proc.stored, delays: null, frameMap: null });
+    }
     const content = parseContentBody(body);
     const area = store.createArea({
       ...rect,
@@ -210,15 +268,19 @@ app.post('/api/purchase', limiter, upload.single('image'), (req, res) => {
       contact,
       kind,
       ...content,
+      social: socialCheck.social,
+      groupTag: groupCheck.groupTag,
       imagePath: req.file ? req.file.filename : null,
+      gifMeta,
     });
     scheduleOgRegen();
     const founder = store.isFounderArea(area.id);
+    const price = v.pixels * pixelPrice(kind);
     res.status(201).json({
       area: { ...area, founder },
-      price: v.price,
+      price,
       founder,
-      message: `Area purchased for ${fmtINR(v.price)}. It is now live on the canvas.`,
+      message: `Area purchased for ${fmtINR(price)}. It is now live on the canvas.`,
     });
   } catch (err) {
     if (req.file) {
@@ -240,10 +302,29 @@ app.post('/api/areas/:id/edit', limiter, upload.single('image'), (req, res) => {
   const policyErr = checkPolicyFields(req.body, req);
   if (policyErr) return res.status(400).json({ error: policyErr });
   const kind = req.body.kind || (req.file ? 'image' : area.kind);
+  if (!validateKind(kind)) return res.status(400).json({ error: 'Unknown content kind.' });
   if (kind === 'image' && !req.file) return res.status(400).json({ error: 'Please upload an image.' });
+  if (kind === 'gif' && (!req.file || !/\.gif$/i.test(req.file.originalname))) {
+    if (req.file) unlinkSync(req.file.path);
+    return res.status(400).json({ error: 'Animated areas need an actual .gif file.' });
+  }
+  const socialCheck = validateSocial(req.body.social);
+  if (!socialCheck.ok) return res.status(400).json({ error: socialCheck.error });
+  const groupCheck = validateGroupTag(req.body.groupTag);
+  if (!groupCheck.ok) return res.status(400).json({ error: groupCheck.error });
   const content = parseContentBody(req.body);
+  let gifMeta = null;
+  if (kind === 'gif' && req.file) {
+    const gifDir = `gif-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    const proc = writeGifArea(join(uploadsDir, gifDir), readFileSync(req.file.path));
+    if (proc.error) {
+      unlinkSync(req.file.path);
+      return res.status(400).json({ error: proc.error });
+    }
+    gifMeta = JSON.stringify({ dir: gifDir, w: proc.w, h: proc.h, frames: proc.frameCount, stored: proc.stored });
+  }
   const cost = editPrice(area);
-  const updated = store.updateAreaContent(area.id, { kind, ...content, imagePath: req.file ? req.file.filename : null });
+  const updated = store.updateAreaContent(area.id, { kind, ...content, social: socialCheck.social, groupTag: groupCheck.groupTag, imagePath: req.file ? req.file.filename : null, gifMeta });
   store.recordEdit(area.id, cost, ownerName);
   scheduleOgRegen();
   res.json({ area: updated, cost, message: `Content updated for ${fmtINR(cost)} (${area.pixels} pixels \u00d7 \u20B91).` });
@@ -284,7 +365,7 @@ app.post('/api/marketplace/:listingId/buy', limiter, (req, res) => {
   }
   const policyErr = checkPolicyFields({ ownerName: buyerName }, req);
   if (policyErr) return res.status(400).json({ error: policyErr });
-  const listing = store.sellAreaViaListing(listingId, buyerName);
+  const listing = store.sellAreaViaListing(listingId, buyerName, contact);
   if (!listing) return res.status(409).json({ error: 'This listing is no longer available.' });
   const split = resaleSplit(listing.price);
   scheduleOgRegen();
@@ -334,7 +415,18 @@ function regenerateOg() {
     ogCache = renderCanvasPng({ width: 640, height: 625, areas });
     ogHighlightCache = new Map();
     for (const a of areas) {
-      ogHighlightCache.set(a.id, renderCanvasPng({ width: 640, height: 625, areas, highlightAreaId: a.id }));
+      // brag plate: spotlight the owner's area, dim the rest, pixel text "I JUST BOUGHT X PIXELS OF INDIAN INTERNET HISTORY"
+      ogHighlightCache.set(
+        a.id,
+        renderBragPlate({
+          width: 640,
+          height: 625,
+          areas,
+          areaId: a.id,
+          pixelsText: a.pixels.toLocaleString('en-IN'),
+          subText: a.kind === 'gif' ? 'ANIMATED PIXELS OF INDIAN INTERNET HISTORY' : 'OF INDIAN INTERNET HISTORY',
+        })
+      );
     }
   } catch (err) {
     console.error('OG regen failed:', err);
@@ -372,16 +464,29 @@ app.get('/area/:id', (req, res) => {
       ? area.text_content
       : area.kind === 'emoji'
         ? area.emoji
-        : area.kind === 'image'
-          ? 'Image area'
-          : 'Colored area';
+        : area.kind === 'gif'
+          ? 'Animated GIF area'
+          : area.kind === 'image'
+            ? 'Image area'
+            : 'Colored area';
   const price = fmtINR(area.purchase_price);
   const founderBadge = store.isFounderArea(area.id) ? ' <span class="founder-badge">FOUNDER</span>' : '';
+  const socialLine = area.social
+    ? `<p>Verified profile: <a class="verify-link" href="${/^https?:/i.test(area.social) ? esc(area.social) : `https://x.com/${encodeURIComponent(area.social.replace(/^@/, ''))}`}" target="_blank" rel="noopener noreferrer">\u2705 ${esc(area.social)}</a></p>`
+    : '';
+  const groupLine = area.group_tag ? `<p>Clan: <span class="clan-tag">${esc(area.group_tag)}</span></p>` : '';
+  const listing = store.getActiveListingByArea(area.id);
+  const listingLine = listing
+    ? `<p class="on-sale-note">\u{1F7E1} On sale in the marketplace for <strong>${fmtINR(listing.price)}</strong> by ${esc(listing.seller_name)}. <a href="/marketplace.html">Buy it now</a>.</p>`
+    : '';
   const body = `<main class="mini-page">
   <h1>Area #${area.id}${founderBadge}</h1>
   <p class="area-quote">${esc(content)}</p>
-  <p>Owned by <a href="/user/${encodeURIComponent(area.owner_name)}">${esc(area.owner_name)}</a> &middot; ${area.w}\u00d7${area.h} pixels at (${area.x}, ${area.y})</p>
+  <p>Owned by <a href="/user/${encodeURIComponent(area.owner_name)}">${esc(area.owner_name)}</a> &middot; ${area.w}\u00d7${area.h} pixels at (${area.x}, ${area.y})${area.kind === 'gif' ? ' &middot; \u{1F3AC} animated' : ''}</p>
   <p>Originally purchased for <strong>${price}</strong> on ${new Date(area.created_at).toLocaleDateString('en-IN')}.</p>
+  ${socialLine}
+  ${groupLine}
+  ${listingLine}
   ${area.link ? `<p><a class="btn btn-primary" href="${esc(area.link)}" target="_blank" rel="noopener noreferrer">Visit their site</a></p>` : ''}
   <p><a class="btn" href="/">See it on the canvas</a></p>
 </main>`;
@@ -435,11 +540,16 @@ app.use((err, _req, res, _next) => {
 });
 
 // ---------- Boot ----------
+// Only boot when run directly (node server/index.js) — not when imported by the test runner.
 
-store.expireStaleListings();
-regenerateOg();
+const isMain = !!process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 
-app.listen(PORT, () => {
-  console.log(`Crore Rupee Homepage on http://localhost:${PORT}`);
-  console.log(`Admin key: ${ADMIN_KEY}`);
-});
+if (isMain) {
+  store.expireStaleListings();
+  regenerateOg();
+
+  app.listen(PORT, () => {
+    console.log(`Crore Rupee Homepage on http://localhost:${PORT}`);
+    console.log(`Admin key: ${ADMIN_KEY}`);
+  });
+}

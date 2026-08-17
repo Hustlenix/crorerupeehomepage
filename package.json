@@ -4,7 +4,7 @@
   "description": "The Crore Rupee Homepage - 1 crore pixels, Rs.10 each",
   "main": "server/index.js",
   "scripts": {
-    "test": "node --test server/",
+    "test": "node --test \"server/*.test.js\"",
     "start": "node server/index.js",
     "dev": "node server/index.js",
     "seed": "node server/seed.js",
@@ -17,6 +17,7 @@
   "dependencies": {
     "express": "^5.2.1",
     "express-rate-limit": "^8.6.2",
-    "multer": "^2.2.0"
+    "multer": "^2.2.0",
+    "omggif": "^1.0.10"
   }
 }
