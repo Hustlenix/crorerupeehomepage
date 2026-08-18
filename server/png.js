@@ -208,49 +208,60 @@ export function textWidth(text, scale) {
   return String(text).length * 6 * scale - scale;
 }
 
-// ---------------- Brag plate: dimmed canvas + spotlight on the buyer's area + pixel text ----------------
+// ---------------- Brag plate: Million Dollar Homepage-style grid —
+// clean rectangle with prominent area number, matching the MDHM ad-grid aesthetic.
 export function renderBragPlate({ width, height, areas, areaId, pixelsText, subText }) {
-  const sw = width / 3200;
-  const sh = height / 3125;
   const s = makeSurface(width, height);
-  const DIM = [15, 18, 40];
-
-  s.fillRect(0, 0, width, height, EMPTY_RGB);
+  const bg = [255, 255, 255];
+  s.fillRect(0, 0, width, height, bg);
 
   const a = areas.find((x) => x.id === areaId);
   if (a && !a.content_removed) {
-    // spotlight: draw every area, dimmed, then the target at full brightness
-    const bx = a.x * sw;
-    const by = a.y * sh;
-    const bw = Math.max(1, a.w * sw);
-    const bh = Math.max(1, a.h * sh);
-
+    // draw every other area as a faint grey grid cell (MDHM grid style)
+    const gx = 0.12;
     for (const other of areas) {
       if (other.content_removed || other.id === areaId) continue;
-      const rgb = other.kind === 'image' ? IMAGE_AREA_RGB : hexToRgb(other.color);
-      s.fillRect(other.x * sw, other.y * sh, (other.x + other.w) * sw, (other.y + other.h) * sh, DIM, 0.55);
+      s.fillRect(other.x * width / 3200, other.y * height / 3125,
+        (other.x + other.w) * width / 3200, (other.y + other.h) * height / 3125,
+        [240, 240, 245], gx);
     }
-    // target full brightness
-    const rgb = a.kind === 'image' ? IMAGE_AREA_RGB : hexToRgb(a.color);
-    s.fillRect(bx, by, bx + bw, by + bh, rgb);
+    // target area: solid colour with thin border (like MDHM ad block)
+    const bw = Math.max(1, a.w * width / 3200);
+    const bh = Math.max(1, a.h * height / 3125);
+    const rgb = a.kind === 'image' ? [255, 153, 51] : (a.color ? hexToRgb(a.color) : [255, 153, 51]);
+    s.fillRect(a.x * width / 3200, a.y * height / 3125,
+      a.x * width / 3200 + bw, a.y * height / 3125 + bh, rgb);
+    // thin gold border (1px equivalent at this scale)
+    const g = Math.round(Math.min(width / 3200, height / 3125));
+    const borderCol = [250, 204, 21];
+    s.fillRect(a.x * width / 3200 - g, a.y * height / 3125 - g,
+      a.x * width / 3200 + bw + g * 2, a.y * height / 3125 + g, borderCol); // top
+    s.fillRect(a.x * width / 3200 - g, a.y * height / 3125 + bh - g,
+      a.x * width / 3200 + bw + g * 2, a.y * height / 3125 + bh + g, borderCol); // bottom
+    s.fillRect(a.x * width / 3200 - g, a.y * height / 3125 - g,
+      a.x * width / 3200 - g + g * 2, a.y * height / 3125 + bh + g * 2, borderCol); // left
+    s.fillRect(a.x * width / 3200 + bw - g, a.y * height / 3125 - g,
+      a.x * width / 3200 + bw + g, a.y * height / 3125 + bh + g * 2, borderCol); // right
 
-    // spotlight border
-    const t = Math.max(2, Math.round(Math.min(sw, sh) * 4));
-    const gold = [250, 204, 21];
-    s.fillRect(bx, by, bx + bw, by + t, gold);
-    s.fillRect(bx, by + bh - t, bx + bw, by + bh, gold);
-    s.fillRect(bx, by, bx + t, by + bh, gold);
-    s.fillRect(bx + bw - t, by, bx + bw, by + bh, gold);
+// area number badge (top-left, like MDHM ad numbering)
+    const badgeSz = Math.max(24, Math.floor(Math.min(width, height) / 20));
+    const numStr = `#${a.id}`;
+    const badgeY = a.y * height / 3125 - badgeSz - 6;
+    const badgeX = a.x * width / 3200;
+    // draw a dark rectangle as badge background
+    s.fillRect(badgeX, badgeY, badgeX + badgeSz * (numStr.length * 1.6 + 4), badgeY + badgeSz, [10, 10, 20]);
+    // draw the number on top using the built-in bitmap font
+    drawText(s, numStr, { x: badgeX + badgeSz * 0.8, y: badgeY + badgeSz / 2 + 2, scale: Math.max(2, Math.floor(badgeSz / 8)) });
 
-    // dark band behind the text for readability
-    const bandH = 150;
-    s.fillRect(0, height - bandH, width, height, [10, 12, 30], 0.85);
+    // dark band behind the text for readability (bottom)
+    const bandH = 80;
+    s.fillRect(0, height - bandH, width, height, [10, 12, 30], 0.9);
 
-    // "I JUST BOUGHT 5,000 PIXELS" / "OF INDIAN INTERNET HISTORY"
+    // pixel text
     const scale = Math.max(3, Math.floor(width / 420));
     const line1 = `I JUST BOUGHT ${String(pixelsText || '').toUpperCase()} PIXELS`;
     const line2 = (subText || 'OF INDIAN INTERNET HISTORY').toUpperCase();
-    const y1 = height - bandH + 36;
+    const y1 = height - bandH + 30;
     drawText(s, line1, { x: width / 2, y: y1, scale });
     drawText(s, line2, { x: width / 2, y: y1 + 9 * scale, scale });
   } else {
